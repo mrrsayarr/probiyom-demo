@@ -1,0 +1,37 @@
+# Probiyom ST ortak teklif arşivi
+
+Ekip, [web uygulamasında](https://www.probiyom.com/st/) veya indirilen HTML’de **Kayıtlı Teklifler → Ortak Sunucu Ayarları** bölümüne `https://www.probiyom.com/st/api.php` adresini ve şirketin ortak anahtarını girer. **Kaydet ve Bağlan** ayarları bu tarayıcıda saklar. Aynı anahtar tüm ekibe aynı arşiv yetkisini verir. Müşteriye kendi teklifinin PDF’i gönderilir. Ortak arşivden silme kapalıdır.
+
+İndirilen HTML’yi önce tarayıcıda açıp aynı HTTPS API’ye bağlanmayı deneyin. Tarayıcı dosya bağlantısını engellerse, Node.js bulunan bilgisayarda `serve-st-local.cjs` ile HTML’yi yalnızca kendi bilgisayarınıza sunun:
+
+```powershell
+node .\serve-st-local.cjs ".\Probiyom_Teklif.html"
+```
+
+[Yerel uygulamayı](http://127.0.0.1:7084/) açıp Plesk’teki HTTPS API adresini girin. Yerel sunucu yalnız HTML’yi açar. Teklifler yine Plesk’e gider. PDF ve Excel için kullanılan mevcut tarayıcı kütüphaneleri ilk yüklemede internet gerektirir.
+
+## Plesk’e geçiş
+
+1. Sitenin kaynak dalına ortak anahtar sürümünü alın. `npm run build:plesk` ve `npm run test:seo` geçtikten sonra `mrrsayarr/probiyom-demo` deposunun `plesk` dalını Plesk’te yayınlayın. `st/index.html` ile `st/api.php` bu paketin içindedir. Statik Worker paketi PHP dosyasını içermez.
+2. `httpdocs` dışındaki `private/probiyom-st/config.json` dosyasındaki `key_sha256` alanını ve `private/probiyom-st/data/` klasörünü koruyun. PHP’ye yapılandırmayı okuma ve veri klasörüne yazma yetkisi verin. Anahtarın kendisini kaynak dosyalarına koymayın.
+3. Canlı HTTPS üzerinde anahtarsız liste isteğinin 401 döndüğünü, özel dosyanın URL ile 404 verdiğini ve doğru anahtarla ekip kayıtlarının açıldığını kontrol edin.
+
+## Günlük yedek
+
+`scripts/st-archive.php` dosyasını Plesk’te `private/probiyom-st/st-archive.php` konumuna yükleyin. Plesk’te alan adının **Scheduled Tasks → Add Task → Run a PHP script** seçeneğini kullanın. Bu betiği PHP 8.3 ile, arşiv dosyalarına erişebilen alan adı kullanıcısı altında, örneğin her gece çalıştırın. Önce **Run Now** ile doğrulayın. [Plesk zamanlanmış görev kılavuzu](https://docs.plesk.com/en-US/obsidian/administrator-guide/website-management/scheduling-tasks.65207/)
+
+Yedekleme `private/probiyom-st/backups/` altında tarihli bir klasör oluşturur. Dosyaları yazma kilidi altında kopyalar. Anahtar özetini taşıyan `config.json` bu teklif yedeğine dahil edilmez. Sunucu kaybına karşı özel yedeklerin bir kopyasını ayrıca saklayın.
+
+## Geri yükleme
+
+Geri yüklemeyi önce ayrı ve boş bir `private/probiyom-st` klasöründe deneyin. Komut mevcut `data/` klasörüne dokunmaz:
+
+```text
+php st-archive.php restore /ayri-test/private/probiyom-st /sunucu/private/probiyom-st/backups/YEDEK
+```
+
+Oluşan `data/` içindeki teklif sayısını ve birkaç kaydı doğrulayın. Canlı arşivi değiştirmek gerekirse yazmayı durdurun, eski `data/` klasörünü ayrı bir konuma yedekleyin ve doğruladığınız kopyayı alan adı kullanıcısının okuyup yazabileceği şekilde yerleştirin. Mevcut `config.json` dosyasını koruyun.
+
+## Yerel otomatik test
+
+`node scripts/check-st-archive.cjs` komutu, geçici iki PHP sunucusu ve boş test arşivi kullanır. PHP çalıştırılabilir dosyası PATH’te yoksa `PROBIYOM_TEST_PHP` ortam değişkenini onun tam yoluna ayarlayın.

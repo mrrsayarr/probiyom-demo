@@ -5,7 +5,7 @@ header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 header('Vary: Origin');
 $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
-if ($origin !== '' && !in_array($origin, ['https://probiyom.com', 'https://www.probiyom.com', 'null'], true)) {
+if ($origin !== '' && !in_array($origin, ['https://probiyom.com', 'https://www.probiyom.com', 'http://127.0.0.1:7084', 'null'], true)) {
     http_response_code(403); exit;
 }
 if ($origin !== '') header('Access-Control-Allow-Origin: ' . $origin);
@@ -44,6 +44,36 @@ if ($action === 'delete') out(['ok'=>false, 'error'=>'Ortak kayıtlarda silme ka
 if (!in_array($action, ['ping','list','get','save'], true)) out(['ok'=>false, 'error'=>'Bilinmeyen işlem.'], 400);
 if (($action === 'save' && $method !== 'POST') || ($action !== 'save' && $method !== 'GET')) out(['ok'=>false, 'error'=>'Geçersiz yöntem.'], 405);
 function valid_id($id): bool { return is_string($id) && preg_match('/^[A-Za-z0-9_-]{1,100}$/D', $id) === 1; }
+function quote_number($value, float $minimum = 0, float $maximum = 1e16): bool {
+    return (is_int($value) || is_float($value) || is_string($value)) && is_numeric($value)
+        && is_finite((float)$value) && (float)$value >= $minimum && (float)$value <= $maximum;
+}
+function valid_quote($data): bool {
+    if (!is_array($data) || !is_array($data['cart'] ?? null) || !array_is_list($data['cart']) || !$data['cart']) return false;
+    if (!in_array($data['currency'] ?? 'EUR', ['EUR','TRY'], true) || !in_array($data['grandTotalCurrency'] ?? 'EUR', ['EUR','TRY'], true)) return false;
+    foreach (['teklifNo','teklifTarihi','gecerlilikTarihi','odemeKosulu','ozelOdemeText','musteriFirma','musteriYetkili','musteriAdres','musteriVergi','musteriIletisim','teklifNot','dosyaAdi','savedAt'] as $field) {
+        if (isset($data[$field]) && (!is_string($data[$field]) || strlen($data[$field]) > 16384)) return false;
+    }
+    foreach (['grandTotal','kur','kdvOrani','indirimYuzde','indirimTutar'] as $field) {
+        if (isset($data[$field]) && $data[$field] !== '' && !quote_number($data[$field])) return false;
+    }
+    if (isset($data['kdvDahil']) && !is_bool($data['kdvDahil'])) return false;
+    if (isset($data['totals'])) {
+        if (!is_array($data['totals'])) return false;
+        foreach ($data['totals'] as $amount) if (!quote_number($amount)) return false;
+    }
+    foreach ($data['cart'] as $item) {
+        if (!is_array($item) || !is_string($item['name'] ?? null) || trim($item['name']) === ''
+            || !quote_number($item['qty'] ?? null, 1) || !quote_number($item['priceExcl'] ?? null)
+            || !quote_number($item['priceIncl'] ?? null) || !in_array($item['qtyType'] ?? 'adet', ['adet','koli'], true)
+            || !quote_number($item['cartonQty'] ?? 1, 1)) return false;
+        foreach (['code','name','unit','lid'] as $field) {
+            if (isset($item[$field]) && (!is_string($item[$field]) || strlen($item[$field]) > 4096)) return false;
+        }
+        if (isset($item['discount']) && $item['discount'] !== '' && !quote_number($item['discount'], 0, 100)) return false;
+    }
+    return true;
+}
 function read_record(string $path): ?array {
     $data = json_decode((string) @file_get_contents($path), true);
     return is_array($data) && isset($data['id'], $data['data']) && valid_id($data['id']) && is_array($data['data']) ? $data : null;
@@ -54,7 +84,17 @@ if ($action === 'ping' || $action === 'list') {
     if ($action === 'ping') out(['ok'=>true, 'count'=>count($files)]);
     $records = [];
     foreach ($files as $file) { $rec = read_record($file); if ($rec !== null) $records[] = $rec; }
-    usort($records, fn($a, $b) => strcmp((string)($b['data']['savedAt'] ?? ''), (string)($a['data']['savedAt'] ?? '')));
+    $saved_at = fn(array $record): string => is_string($record['data']['savedAt'] ?? null) ? $record['data']['savedAt'] : '';
+    usort($records, fn($a, $b) => strcmp($saved_at($b), $saved_at($a)));
+    if (($_GET['summary'] ?? '') === '1') {
+        $fields = array_flip(['teklifNo','musteriFirma','teklifTarihi','savedAt','grandTotal','grandTotalCurrency','currency']);
+        foreach ($records as &$record) {
+            $cart = $record['data']['cart'] ?? [];
+            $record['data'] = array_intersect_key($record['data'], $fields);
+            $record['data']['cartCount'] = is_array($cart) ? count($cart) : 0;
+        }
+        unset($record);
+    }
     out(['ok'=>true, 'records'=>$records]);
 }
 if ($action === 'get') {
@@ -67,17 +107,25 @@ if ($action === 'get') {
 $raw = file_get_contents('php://input', false, null, 0, 1048577);
 if ($raw === false || strlen($raw) > 1048576) out(['ok'=>false, 'error'=>'İstek çok büyük veya okunamadı.'], 413);
 $body = json_decode($raw, true);
-if (!is_array($body) || !valid_id($body['id'] ?? null) || !isset($body['data']) || !is_array($body['data'])) out(['ok'=>false, 'error'=>'Geçersiz kayıt.'], 400);
-$json = json_encode(['id'=>$body['id'], 'data'=>$body['data']], JSON_UNESCAPED_UNICODE);
-if ($json === false) out(['ok'=>false, 'error'=>'Kayıt kodlanamadı.'], 400);
+if (!is_array($body) || !valid_quote($body['data'] ?? null)) out(['ok'=>false, 'error'=>'Teklif alanları veya ürün satırları geçersiz.'], 400);
+$id = $body['id'] ?? null;
+$createOnly = ($body['createOnly'] ?? false) === true;
+if (($id !== null && !valid_id($id)) || ($createOnly && $id === null)) out(['ok'=>false, 'error'=>'Geçersiz teklif kimliği.'], 400);
 $lock = @fopen($dataDir . '/.write.lock', 'c');
 if ($lock === false || !flock($lock, LOCK_EX)) out(['ok'=>false, 'error'=>'Kayıt kilitlenemedi.'], 500);
-$path = $dataDir . '/' . $body['id'] . '.json';
-if (($body['createOnly'] ?? false) === true && file_exists($path)) out(['ok'=>false, 'error'=>'Bu kimlikle ortak kayıt zaten var; aktarım yapılmadı.'], 409);
+if ($id === null) {
+    do { $id = bin2hex(random_bytes(16)); } while (file_exists($dataDir . '/' . $id . '.json'));
+}
+$path = $dataDir . '/' . $id . '.json';
+if ($createOnly && file_exists($path)) out(['ok'=>false, 'error'=>'Bu kimlikle ortak kayıt zaten var; aktarım yapılmadı.'], 409);
+$data = $body['data'];
+$data['id'] = $id;
+$json = json_encode(['id'=>$id, 'data'=>$data], JSON_UNESCAPED_UNICODE);
+if ($json === false) out(['ok'=>false, 'error'=>'Kayıt kodlanamadı.'], 400);
 $tmp = tempnam($dataDir, '.record-');
-if ($tmp === false || file_put_contents($tmp, $json, LOCK_EX) !== strlen($json) || !rename($tmp, $path)) {
+if ($tmp === false || @file_put_contents($tmp, $json) !== strlen($json) || !@rename($tmp, $path)) {
     if ($tmp !== false) @unlink($tmp);
     out(['ok'=>false, 'error'=>'Kayıt yazılamadı.'], 500);
 }
 flock($lock, LOCK_UN); fclose($lock);
-out(['ok'=>true]);
+out(['ok'=>true, 'id'=>$id]);

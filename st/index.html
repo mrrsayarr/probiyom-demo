@@ -11,10 +11,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&display=swap" rel="stylesheet">
-<script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
-<script defer src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" integrity="sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw" crossorigin="anonymous"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" integrity="sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk" crossorigin="anonymous"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js" integrity="sha384-fCAW/rDWORTbQXSiB7mOg0QtQ5c+r0f544y6XoKjuVva0nMBlCpNUjiFeG5iMdS3" crossorigin="anonymous"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js" integrity="sha384-Pqp51FUN2/qzfxZxBCtF0stpc9ONI6MYZpVqmo8m20SoaQCzf+arZvACkLkirlPz" crossorigin="anonymous"></script>
 <style>
 :root{
   --teal-900:#063b40;
@@ -497,6 +497,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
       <button class="export-btn" id="btnNewTeklif" style="background:var(--line-soft); color:var(--ink);">+ Yeni Teklif</button>
       <span class="export-msg" id="dbMsg"></span>
     </div>
+    <div class="field" style="margin-bottom:8px;">
+      <label for="savedSearch">Kayıtlı tekliflerde ara</label>
+      <input type="search" id="savedSearch" placeholder="Teklif no, müşteri, tarih veya tutar">
+    </div>
     <div class="catalog-list" id="savedList" style="max-height:260px;">
       <div class="cart-empty" id="savedEmpty">Henüz kayıtlı teklif yok.</div>
     </div>
@@ -631,22 +635,24 @@ function serverMode(){ return !!getServerCfg().url; }
 
 async function serverCall(action, opts){
   opts = opts || {};
-  const cfg = getServerCfg();
+  const cfg = opts.config || getServerCfg();
   let endpoint;
   try { endpoint = new URL(cfg.url); } catch(e) { throw new Error('Geçersiz sunucu adresi.'); }
   if(endpoint.protocol !== 'https:' || endpoint.username || endpoint.password || endpoint.hash) throw new Error('Sunucu adresi HTTPS olmalıdır.');
   let url = cfg.url + (cfg.url.indexOf('?')>-1 ? '&' : '?') + 'action=' + encodeURIComponent(action);
   if(opts.id) url += '&id=' + encodeURIComponent(opts.id);
+  if(action === 'list') url += '&summary=1';
   const headers = {};
   if(cfg.key) headers['X-Api-Key'] = cfg.key;
-  const init = {method: opts.body ? 'POST' : 'GET', headers, redirect:'error'};
+  const init = {method: opts.body ? 'POST' : 'GET', headers, redirect:'error', credentials:'omit'};
+  if(typeof AbortSignal.timeout === 'function') init.signal = AbortSignal.timeout(12000);
   if(opts.body){ headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(opts.body); }
   let res;
   try{ res = await fetch(url, init); }
   catch(e){ throw new Error('Sunucuya ulaşılamadı. Adresi kontrol edin. (Not: claude.ai üzerinde yayınlanan sayfa dış sunucuya bağlanamaz; HTML dosyasını bilgisayarınızda veya kendi sunucunuzda açın.)'); }
   let json = null;
   try{ json = await res.json(); }catch(e){}
-  if(!res.ok || !json || json.ok === false) throw new Error((json && json.error) || ('Sunucu hatası ('+res.status+')'));
+  if(!res.ok || !json || json.ok !== true) throw new Error((json && json.error) || ('Sunucu hatası ('+res.status+')'));
   return json;
 }
 
@@ -684,7 +690,7 @@ async function dbListRecords(source){
 async function dbGetRecord(id){
   lastDbError = '';
   if(serverMode()){
-    try{ const j = await serverCall('get', {id}); return j.record ? j.record.data : null; }
+    try{ const j = await serverCall('get', {id}); return j.record ? {...j.record.data, id:j.record.id} : null; }
     catch(e){ lastDbError = e.message; return null; }
   }
   const db = await ensureDb();
@@ -697,14 +703,19 @@ async function dbGetRecord(id){
 async function dbSaveRecord(id, data){
   lastDbError = '';
   if(serverMode()){
-    try{ await serverCall('save', {body:{id, data}}); return true; }
-    catch(e){ lastDbError = e.message; return false; }
+    try{
+      const result = await serverCall('save', {body:{id, data}});
+      if(typeof result.id !== 'string' || !result.id) throw new Error('Sunucu kayıt kimliğini doğrulamadı.');
+      return result.id;
+    }catch(e){ lastDbError = e.message; return null; }
   }
+  const localId = id || genId();
+  const record = {...data, id:localId};
   const db = await ensureDb();
   if(db){
-    try{ await db.collection(DB_COLLECTION).doc(id).set(data); return true; }catch(e){ return false; }
+    try{ await db.collection(DB_COLLECTION).doc(localId).set(record); return localId; }catch(e){ return null; }
   }
-  try{ localStorage.setItem(DB_PREFIX+id, JSON.stringify(data)); return true; }catch(e){ return false; }
+  try{ localStorage.setItem(DB_PREFIX+localId, JSON.stringify(record)); return localId; }catch(e){ return null; }
 }
 async function dbDeleteRecord(id){
   lastDbError = '';
@@ -1162,6 +1173,7 @@ function offerInfoLines(){
 
 /* ---------- Save / load / delete a teklif (saved-quotes database) ---------- */
 function collectCurrentState(){
+  const t = computeTotals();
   return {
     id: currentRecordId,
     teklifNo: $('teklifNo').value,
@@ -1183,6 +1195,10 @@ function collectCurrentState(){
     indirimTutar: $('indirimTutar').value,
     dosyaAdi: $('dosyaAdi').value,
     cart: cart.map(it=>({...it})),
+    grandTotal: t.grandTotal,
+    grandTotalCurrency: currency,
+    totals: {grossSubtotal:t.grossSubtotal, itemDiscountsTotal:t.itemDiscountsTotal,
+      overallDiscount:t.discountAmt, kdvTutari:t.kdvTutari, grandTotal:t.grandTotal},
     savedAt: new Date().toISOString()
   };
 }
@@ -1261,13 +1277,10 @@ async function saveCurrentTeklif(){
   const btn = $('btnSaveTeklif');
   btn.disabled = true;
   try{
-    if(!currentRecordId) currentRecordId = genId();
     const state = collectCurrentState();
-    const t = computeTotals();
-    state.grandTotal = t.grandTotal;
-    state.grandTotalCurrency = currency;
-    const ok = await dbSaveRecord(currentRecordId, state);
-    if(ok){
+    const savedId = await dbSaveRecord(currentRecordId, state);
+    if(savedId){
+      currentRecordId = savedId;
       showDbMsg('Teklif kaydedildi: '+(state.teklifNo||currentRecordId), true);
       await refreshSavedList();
     } else {
@@ -1298,15 +1311,12 @@ async function saveAsNewTeklif(id, btnEl){
     cloned.id = null;
     cloned.teklifNo = await nextTeklifNo();
     applyState(cloned);
-    currentRecordId = genId();
     $('teklifNo').value = cloned.teklifNo;
 
     const toSave = collectCurrentState();
-    const t = computeTotals();
-    toSave.grandTotal = t.grandTotal;
-    toSave.grandTotalCurrency = currency;
-    const ok = await dbSaveRecord(currentRecordId, toSave);
-    if(ok){
+    const savedId = await dbSaveRecord(null, toSave);
+    if(savedId){
+      currentRecordId = savedId;
       showDbMsg('Farklı kaydedildi: '+(toSave.teklifNo||currentRecordId), true);
       await refreshSavedList();
       window.scrollTo({top:0, behavior:'smooth'});
@@ -1373,7 +1383,10 @@ async function saveServerSettings(){
   const url = $('serverUrl').value.trim();
   if(!url){ showServerMsg('Önce sunucu adresini (api.php linkini) yazın.', false); return; }
   try { const u = new URL(url); if(u.protocol !== 'https:' || u.username || u.password || u.hash) throw 0; } catch(e) { showServerMsg('Geçerli bir HTTPS adresi girin.', false); return; }
-  setServerCfg(url, $('serverKey').value);
+  if(!setServerCfg(url, $('serverKey').value)){
+    showServerMsg('Tarayıcı sunucu ayarlarını saklayamadı. Uygulamayı localhost üzerinden açmayı deneyin.', false);
+    return;
+  }
   showServerMsg('Bağlanılıyor…', true);
   try{
     const j = await serverCall('ping');
@@ -1384,13 +1397,10 @@ async function saveServerSettings(){
 async function testServer(){
   const url = $('serverUrl').value.trim();
   if(!url){ showServerMsg('Önce sunucu adresini yazın.', false); return; }
-  const prev = getServerCfg();
-  setServerCfg(url, $('serverKey').value);
   try{
-    const j = await serverCall('ping');
+    const j = await serverCall('ping', {config:{url, key:$('serverKey').value}});
     showServerMsg('Bağlantı başarılı ✓ — sunucuda '+(j.count!=null?j.count:0)+' teklif var.', true);
   }catch(e){ showServerMsg(e.message, false); }
-  if(prev.url) setServerCfg(prev.url, prev.key); else clearServerCfg();
 }
 function removeServerSettings(){
   clearServerCfg();
@@ -1410,17 +1420,32 @@ async function migrateToServer(){
   await refreshSavedList();
 }
 
+let savedRecords = [];
+let savedArchiveError = '';
 async function refreshSavedList(){
+  savedRecords = await dbListRecords();
+  savedArchiveError = lastDbError;
+  updateStorageLabel();
+  renderSavedList();
+}
+function renderSavedList(){
   const listEl = $('savedList');
   const emptyEl = $('savedEmpty');
-  if(!listEl) return;
-  const records = await dbListRecords();
-  if(lastDbError) showDbMsg(lastDbError, false);
-  updateStorageLabel();
+  const query = $('savedSearch').value.trim().toLocaleLowerCase('tr');
+  const records = savedRecords.filter(({data})=>{
+    const total = data.grandTotal;
+    const date = (typeof data.teklifTarihi === 'string' && data.teklifTarihi) ||
+      (typeof data.savedAt === 'string' ? data.savedAt.slice(0,10) : '');
+    const fields = [data.teklifNo, data.musteriFirma, date, date && trDate(date), total,
+      total == null ? '' : money(total, data.grandTotalCurrency || data.currency || 'EUR')];
+    return !query || fields.some(value=>value != null && String(value).toLocaleLowerCase('tr').includes(query));
+  });
 
   listEl.querySelectorAll('.cat-row').forEach(n=>n.remove());
   $('savedCount').textContent = records.length;
   if(records.length===0){
+    emptyEl.textContent = savedArchiveError ||
+      (query && savedRecords.length ? 'Aramayla eşleşen teklif yok.' : 'Henüz kayıtlı teklif yok.');
     emptyEl.style.display = 'block';
     return;
   }
@@ -1428,8 +1453,8 @@ async function refreshSavedList(){
   records.forEach(({id, data: state})=>{
     const cur = state.grandTotalCurrency || state.currency || 'EUR';
     const totalTxt = (state.grandTotal!=null) ? money(state.grandTotal, cur) : '-';
-    const cartCount = Array.isArray(state.cart) ? state.cart.length : 0;
-    const tarihTxt = state.teklifTarihi ? trDate(state.teklifTarihi) : '';
+    const cartCount = state.cartCount ?? (Array.isArray(state.cart) ? state.cart.length : 0);
+    const tarihTxt = typeof state.teklifTarihi === 'string' ? trDate(state.teklifTarihi) : '';
     const row = document.createElement('div');
     row.className = 'cat-row';
     row.innerHTML =
@@ -1863,6 +1888,7 @@ function init(){
 
   $('searchInput').addEventListener('input', renderCatalog);
   $('groupFilter').addEventListener('change', renderCatalog);
+  $('savedSearch').addEventListener('input', renderSavedList);
   $('kdvDahilToggle').addEventListener('change', renderAll);
   $('kdvOrani').addEventListener('input', renderTotals);
   $('indirimYuzde').addEventListener('input', renderTotals);
