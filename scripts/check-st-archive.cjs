@@ -78,7 +78,14 @@ async function main() {
     const first = records[0];
     const loaded = await (await request(web, 'get&id=' + first.id, 200)).json();
     assert.deepEqual(loaded.record.data, { ...first.data, id: first.id });
-    await request(web, 'save', 200, { body: { id: first.id, data: { ...first.data, musteriFirma: 'Güncellendi' } } });
+    assert.match(loaded.record.revision, /^[a-f0-9]{64}$/);
+    const updated = await (await request(web, 'save', 200, {
+      body: { id: first.id, revision: loaded.record.revision, data: { ...first.data, musteriFirma: 'Güncellendi' } },
+    })).json();
+    assert.notEqual(updated.revision, loaded.record.revision);
+    await request(local, 'save', 409, { origin: 'null',
+      body: { id: first.id, revision: loaded.record.revision, data: { ...first.data, musteriFirma: 'Eski sürüm' } } });
+    assert.equal((await (await request(web, 'get&id=' + first.id, 200)).json()).record.data.musteriFirma, 'Güncellendi');
     await request(web, 'save', 409, { body: { id: first.id, data: first.data, createOnly: true } });
     await request(web, 'delete', 403, { body: { id: first.id } });
     assert.equal((await fetch(web + '/private/probiyom-st/data/' + first.id + '.json')).status, 404);

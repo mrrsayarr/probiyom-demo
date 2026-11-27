@@ -2,6 +2,8 @@
 
 Ekip, [web uygulamasında](https://www.probiyom.com/st/) veya indirilen HTML’de **Kayıtlı Teklifler → Ortak Sunucu Ayarları** bölümüne `https://www.probiyom.com/st/api.php` adresini ve şirketin ortak anahtarını girer. **Kaydet ve Bağlan** ayarları bu tarayıcıda saklar. Aynı anahtar tüm ekibe aynı arşiv yetkisini verir. Müşteriye kendi teklifinin PDF’i gönderilir. Ortak arşivden silme kapalıdır.
 
+İki kişi aynı teklifi açarsa, güncel uygulama eski kopyanın daha yeni kaydın üzerine yazmasını engeller ve kullanıcıdan arşivdeki güncel teklifi açmasını ister. Bu kontrolü kullanabilmek için indirilen HTML dosyalarını da güncelleyin.
+
 İndirilen HTML’yi önce tarayıcıda açıp aynı HTTPS API’ye bağlanmayı deneyin. Tarayıcı dosya bağlantısını engellerse, Node.js bulunan bilgisayarda `serve-st-local.cjs` ile HTML’yi yalnızca kendi bilgisayarınıza sunun:
 
 ```powershell
@@ -12,7 +14,7 @@ node .\serve-st-local.cjs ".\Probiyom_Teklif.html"
 
 ## Plesk’e geçiş
 
-1. Sitenin kaynak dalına ortak anahtar sürümünü alın. `npm run build:plesk` ve `npm run test:seo` geçtikten sonra `mrrsayarr/probiyom-demo` deposunun `plesk` dalını Plesk’te yayınlayın. `st/index.html` ile `st/api.php` bu paketin içindedir. Statik Worker paketi PHP dosyasını içermez.
+1. Sitenin kaynak dalına ortak anahtar sürümünü alın. `npm run build:plesk` ve `npm run test:seo` geçtikten sonra `mrrsayarr/probiyom-demo` deposunun `plesk` dalını Plesk’te yayınlayın. `httpdocs/st/` altında `index.html` ve `api.php` dosyalarının bulunduğunu kontrol edin. PHP dosyasının adresi `https://www.probiyom.com/st/api.php` olmalıdır. Statik Worker paketi PHP dosyasını içermez.
 2. `httpdocs` dışındaki `private/probiyom-st/config.json` dosyasındaki `key_sha256` alanını ve `private/probiyom-st/data/` klasörünü koruyun. PHP’ye yapılandırmayı okuma ve veri klasörüne yazma yetkisi verin. Anahtarın kendisini kaynak dosyalarına koymayın.
 3. Canlı HTTPS üzerinde anahtarsız liste isteğinin 401 döndüğünü, özel dosyanın URL ile 404 verdiğini ve doğru anahtarla ekip kayıtlarının açıldığını kontrol edin.
 

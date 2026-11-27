@@ -74,9 +74,13 @@ function valid_quote($data): bool {
     }
     return true;
 }
-function read_record(string $path): ?array {
-    $data = json_decode((string) @file_get_contents($path), true);
-    return is_array($data) && isset($data['id'], $data['data']) && valid_id($data['id']) && is_array($data['data']) ? $data : null;
+function read_record(string $path, bool $with_revision = false): ?array {
+    $raw = @file_get_contents($path);
+    if ($raw === false) return null;
+    $data = json_decode($raw, true);
+    if (!is_array($data) || !valid_id($data['id'] ?? null) || !is_array($data['data'] ?? null)) return null;
+    if ($with_revision) $data['revision'] = hash('sha256', $raw);
+    return $data;
 }
 if ($action === 'ping' || $action === 'list') {
     $files = glob($dataDir . '/*.json');
@@ -100,7 +104,7 @@ if ($action === 'ping' || $action === 'list') {
 if ($action === 'get') {
     $id = $_GET['id'] ?? '';
     if (!valid_id($id)) out(['ok'=>false, 'error'=>'Geçersiz kayıt kimliği.'], 400);
-    $rec = read_record($dataDir . '/' . $id . '.json');
+    $rec = read_record($dataDir . '/' . $id . '.json', true);
     if ($rec === null) out(['ok'=>false, 'error'=>'Kayıt bulunamadı.'], 404);
     out(['ok'=>true, 'record'=>$rec]);
 }
@@ -109,8 +113,12 @@ if ($raw === false || strlen($raw) > 1048576) out(['ok'=>false, 'error'=>'İstek
 $body = json_decode($raw, true);
 if (!is_array($body) || !valid_quote($body['data'] ?? null)) out(['ok'=>false, 'error'=>'Teklif alanları veya ürün satırları geçersiz.'], 400);
 $id = $body['id'] ?? null;
+$revision = $body['revision'] ?? null;
 $createOnly = ($body['createOnly'] ?? false) === true;
 if (($id !== null && !valid_id($id)) || ($createOnly && $id === null)) out(['ok'=>false, 'error'=>'Geçersiz teklif kimliği.'], 400);
+if ($revision !== null && ($id === null || !is_string($revision) || !preg_match('/^[a-f0-9]{64}$/D', $revision))) {
+    out(['ok'=>false, 'error'=>'Geçersiz teklif sürümü.'], 400);
+}
 $lock = @fopen($dataDir . '/.write.lock', 'c');
 if ($lock === false || !flock($lock, LOCK_EX)) out(['ok'=>false, 'error'=>'Kayıt kilitlenemedi.'], 500);
 if ($id === null) {
@@ -118,6 +126,9 @@ if ($id === null) {
 }
 $path = $dataDir . '/' . $id . '.json';
 if ($createOnly && file_exists($path)) out(['ok'=>false, 'error'=>'Bu kimlikle ortak kayıt zaten var; aktarım yapılmadı.'], 409);
+if ($revision !== null && @hash_file('sha256', $path) !== $revision) {
+    out(['ok'=>false, 'error'=>'Teklif başka bir oturumda değişti. Arşivdeki güncel kaydı açın.'], 409);
+}
 $data = $body['data'];
 $data['id'] = $id;
 $json = json_encode(['id'=>$id, 'data'=>$data], JSON_UNESCAPED_UNICODE);
@@ -128,4 +139,4 @@ if ($tmp === false || @file_put_contents($tmp, $json) !== strlen($json) || !@ren
     out(['ok'=>false, 'error'=>'Kayıt yazılamadı.'], 500);
 }
 flock($lock, LOCK_UN); fclose($lock);
-out(['ok'=>true, 'id'=>$id]);
+out(['ok'=>true, 'id'=>$id, 'revision'=>hash('sha256', $json)]);

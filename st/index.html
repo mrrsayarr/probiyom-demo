@@ -591,6 +591,7 @@ let catalog = DEFAULT_DATASET.slice();
 let cart = []; // {code,name,unit,cartonQty,priceExcl,priceIncl,qtyType,qty}
 let currency = "EUR";
 let currentRecordId = null; // id of the saved teklif currently loaded (null = new/unsaved)
+let currentRecordRevision = null;
 
 /* ---------- Saved-quotes "database" ----------
    Uses the Claude "db" runtime capability (a real persistent document store
@@ -690,7 +691,7 @@ async function dbListRecords(source){
 async function dbGetRecord(id){
   lastDbError = '';
   if(serverMode()){
-    try{ const j = await serverCall('get', {id}); return j.record ? {...j.record.data, id:j.record.id} : null; }
+    try{ const j = await serverCall('get', {id}); return j.record ? {...j.record.data, id:j.record.id, revision:j.record.revision} : null; }
     catch(e){ lastDbError = e.message; return null; }
   }
   const db = await ensureDb();
@@ -700,22 +701,22 @@ async function dbGetRecord(id){
   }
   try{ const raw = localStorage.getItem(DB_PREFIX+id); return raw ? JSON.parse(raw) : null; }catch(e){ return null; }
 }
-async function dbSaveRecord(id, data){
+async function dbSaveRecord(id, data, revision = null){
   lastDbError = '';
   if(serverMode()){
     try{
-      const result = await serverCall('save', {body:{id, data}});
+      const result = await serverCall('save', {body:{id, data, revision}});
       if(typeof result.id !== 'string' || !result.id) throw new Error('Sunucu kayıt kimliğini doğrulamadı.');
-      return result.id;
+      return {id:result.id, revision:result.revision || null};
     }catch(e){ lastDbError = e.message; return null; }
   }
   const localId = id || genId();
   const record = {...data, id:localId};
   const db = await ensureDb();
   if(db){
-    try{ await db.collection(DB_COLLECTION).doc(localId).set(record); return localId; }catch(e){ return null; }
+    try{ await db.collection(DB_COLLECTION).doc(localId).set(record); return {id:localId}; }catch(e){ return null; }
   }
-  try{ localStorage.setItem(DB_PREFIX+localId, JSON.stringify(record)); return localId; }catch(e){ return null; }
+  try{ localStorage.setItem(DB_PREFIX+localId, JSON.stringify(record)); return {id:localId}; }catch(e){ return null; }
 }
 async function dbDeleteRecord(id){
   lastDbError = '';
@@ -1205,6 +1206,7 @@ function collectCurrentState(){
 
 function applyState(state){
   currentRecordId = state.id || null;
+  currentRecordRevision = currentRecordId ? state.revision || null : null;
   $('teklifNo').value = state.teklifNo || '';
   $('teklifTarihi').value = state.teklifTarihi || todayISO();
   $('gecerlilikTarihi').value = state.gecerlilikTarihi || '2026-12-31';
@@ -1251,6 +1253,7 @@ async function nextTeklifNo(){
 
 async function newTeklif(){
   currentRecordId = null;
+  currentRecordRevision = null;
   cart = [];
   $('teklifNo').value = await nextTeklifNo();
   $('teklifTarihi').value = todayISO();
@@ -1278,9 +1281,10 @@ async function saveCurrentTeklif(){
   btn.disabled = true;
   try{
     const state = collectCurrentState();
-    const savedId = await dbSaveRecord(currentRecordId, state);
-    if(savedId){
-      currentRecordId = savedId;
+    const saved = await dbSaveRecord(currentRecordId, state, currentRecordId ? currentRecordRevision : null);
+    if(saved){
+      currentRecordId = saved.id;
+      currentRecordRevision = saved.revision || null;
       showDbMsg('Teklif kaydedildi: '+(state.teklifNo||currentRecordId), true);
       await refreshSavedList();
     } else {
@@ -1293,7 +1297,7 @@ async function saveCurrentTeklif(){
 
 async function loadTeklif(id){
   const state = await dbGetRecord(id);
-  if(!state){ showDbMsg('Teklif bulunamadı. '+lastDbError, false); return; }
+  if(!state){ showDbMsg(lastDbError || 'Teklif bulunamadı.', false); return; }
   applyState(state);
   showDbMsg('Teklif yüklendi: '+(state.teklifNo||id), true);
   window.scrollTo({top:0, behavior:'smooth'});
@@ -1304,7 +1308,7 @@ async function loadTeklif(id){
 // original saved quote is left untouched.
 async function saveAsNewTeklif(id, btnEl){
   const state = await dbGetRecord(id);
-  if(!state){ showDbMsg('Teklif bulunamadı.', false); return; }
+  if(!state){ showDbMsg(lastDbError || 'Teklif bulunamadı.', false); return; }
   if(btnEl) btnEl.disabled = true;
   try{
     const cloned = JSON.parse(JSON.stringify(state));
@@ -1314,9 +1318,10 @@ async function saveAsNewTeklif(id, btnEl){
     $('teklifNo').value = cloned.teklifNo;
 
     const toSave = collectCurrentState();
-    const savedId = await dbSaveRecord(null, toSave);
-    if(savedId){
-      currentRecordId = savedId;
+    const saved = await dbSaveRecord(null, toSave);
+    if(saved){
+      currentRecordId = saved.id;
+      currentRecordRevision = saved.revision || null;
       showDbMsg('Farklı kaydedildi: '+(toSave.teklifNo||currentRecordId), true);
       await refreshSavedList();
       window.scrollTo({top:0, behavior:'smooth'});
@@ -1355,7 +1360,10 @@ function requestDeleteConfirm(id, btnEl){
 async function deleteTeklif(id){
   const ok = await dbDeleteRecord(id);
   if(ok){
-    if(currentRecordId===id) currentRecordId = null;
+    if(currentRecordId===id){
+      currentRecordId = null;
+      currentRecordRevision = null;
+    }
     await refreshSavedList();
     showDbMsg('Teklif silindi.', true);
   } else {
@@ -1405,7 +1413,7 @@ async function testServer(){
 function removeServerSettings(){
   clearServerCfg();
   $('serverUrl').value = ''; $('serverKey').value = '';
-  showServerMsg('Sunucu bağlantısı kaldırıldı; yerel kayıtlar kullanılıyor.', true);
+  showServerMsg('Sunucu bağlantısı kaldırıldı. Bu tarayıcıdaki teklifler gösteriliyor. Yeni kayıtlar bu tarayıcıda kalacak.', true);
   refreshSavedList();
 }
 async function migrateToServer(){
