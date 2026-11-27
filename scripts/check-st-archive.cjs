@@ -43,10 +43,10 @@ async function main() {
       }
     }
     const [web, local] = await Promise.all([start(), start()]);
-    async function request(base, action, status, { origin = webOrigin, apiKey = key, body } = {}) {
+    async function request(base, action, status, { origin = webOrigin, apiKey = key, deleteKey, body } = {}) {
       const response = await fetch(base + '/st/api.php?action=' + action, {
         method: body ? 'POST' : 'GET',
-        headers: { Origin: origin, 'X-Api-Key': apiKey, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+        headers: { Origin: origin, 'X-Api-Key': apiKey, ...(deleteKey ? { 'X-Delete-Key': deleteKey } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) },
         body: body ? JSON.stringify(body) : undefined,
       });
       assert.equal(response.status, status, action);
@@ -103,6 +103,20 @@ async function main() {
       assert.deepEqual(await fs.readFile(path.join(restored, 'data', name)), await fs.readFile(path.join(privateDir, 'data', name)));
     }
     assert.throws(() => execFileSync(php, [backupScript, 'restore', restored, backup], { stdio: 'pipe' }));
+    const deleteKey = randomBytes(32).toString('hex');
+    await fs.writeFile(path.join(privateDir, 'config.json'), JSON.stringify({
+      key_sha256: createHash('sha256').update(key).digest('hex'),
+      delete_key_sha256: createHash('sha256').update(deleteKey).digest('hex'),
+    }));
+    const enabled = await (await request(web, 'list&summary=1', 200)).json();
+    assert.equal(enabled.deleteEnabled, true);
+    const target = enabled.records.find(record => record.id === first.id);
+    await request(web, 'delete', 403, { deleteKey: key, body: { id: first.id, revision: target.revision } });
+    await request(web, 'delete', 409, { deleteKey, body: { id: first.id, revision: loaded.record.revision } });
+    await request(local, 'delete', 200, { origin: 'null', deleteKey, body: { id: first.id, revision: target.revision } });
+    await request(web, 'get&id=' + first.id, 404);
+    await request(web, 'save', 409, { body: { id: first.id, data: first.data } });
+    assert.equal(JSON.parse(await fs.readFile(path.join(privateDir, 'data', '.deleted', first.id + '.json'))).data.musteriFirma, 'Güncellendi');
     console.log('PASS: authentication, CORS, validation, concurrent saves, private storage, backup and restore.');
   } finally {
     for (const { server, exited } of servers) { server.kill(); await exited; }

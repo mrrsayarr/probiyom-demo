@@ -1,6 +1,8 @@
 # Probiyom ST ortak teklif arşivi
 
-Ekip, [web uygulamasında](https://www.probiyom.com/st/) veya indirilen HTML’de **Kayıtlı Teklifler → Ortak Sunucu Ayarları** bölümüne `https://www.probiyom.com/st/api.php` adresini ve şirketin ortak anahtarını girer. **Kaydet ve Bağlan** ayarları bu tarayıcıda saklar. Aynı anahtar tüm ekibe aynı arşiv yetkisini verir. Müşteriye kendi teklifinin PDF’i gönderilir. Ortak arşivden silme kapalıdır.
+Ekip, [web uygulamasında](https://www.probiyom.com/st/) veya indirilen HTML’de **Kayıtlı Teklifler → Ortak Sunucu Ayarları** bölümüne `https://www.probiyom.com/st/api.php` adresini ve şirketin ortak anahtarını girer. **Kaydet ve Bağlan** ayarları bu tarayıcıda saklar. Aynı anahtarla tüm ekip arşivdeki tüm teklifleri görebilir. Müşteriye kendi teklifinin PDF’i gönderilir.
+
+Ortak silme varsayılan olarak kapalıdır. Açmak için ayrı, en az 32 karakterlik rastgele bir anahtar oluşturup yalnız SHA-256 özetini özel `config.json` dosyasına `delete_key_sha256` alanında ekleyin. Normal erişim anahtarını bu amaçla tekrar kullanmayın. Silme anahtarı tarayıcı ayarlarına kaydedilmez. **Kayıtlı Teklifler → Sil** ile kaldırılan dosya `data/.deleted/` içine taşınır. Günlük aktif arşiv yedeği bu klasörü kapsamaz. Geri almak için arşive yazmayı durdurup ilgili dosyayı `data/` klasörüne taşıyın ve Plesk kullanıcısının dosyayı okuyabildiğini doğrulayın.
 
 İki kişi aynı teklifi açarsa, güncel uygulama eski kopyanın daha yeni kaydın üzerine yazmasını engeller ve kullanıcıdan arşivdeki güncel teklifi açmasını ister. Bu kontrolü kullanabilmek için indirilen HTML dosyalarını da güncelleyin.
 

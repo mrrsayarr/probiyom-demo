@@ -506,6 +506,22 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
     </div>
   </div>
 
+  <dialog id="deleteQuoteDialog" aria-labelledby="deleteQuoteTitle">
+    <form id="deleteQuoteForm">
+      <h2 id="deleteQuoteTitle">Teklif silinsin mi?</h2>
+      <p id="deleteQuoteName"></p>
+      <div id="deleteKeyBox" hidden>
+        <div class="field">
+          <label for="deleteQuoteKey">Silme anahtarı</label>
+          <input id="deleteQuoteKey" type="password" autocomplete="off">
+        </div>
+      </div>
+      <p id="deleteQuoteError" role="alert"></p>
+      <button type="button" id="cancelQuoteDelete" class="export-btn" autofocus>Vazgeç</button>
+      <button type="submit" id="confirmQuoteDelete" class="export-btn pdf">Sil</button>
+    </form>
+  </dialog>
+
   <!-- EXPORT -->
   <div class="export-bar">
     <div class="field">
@@ -620,6 +636,7 @@ async function ensureDb(){
    Claude db / this browser's localStorage are used as before. */
 const SERVER_CFG_KEY = 'probiyom_server_cfg';
 let lastDbError = '';
+let serverDeleteEnabled = false;
 
 function getServerCfg(){
   try{
@@ -645,6 +662,7 @@ async function serverCall(action, opts){
   if(action === 'list') url += '&summary=1';
   const headers = {};
   if(cfg.key) headers['X-Api-Key'] = cfg.key;
+  if(opts.deleteKey) headers['X-Delete-Key'] = opts.deleteKey;
   const init = {method: opts.body ? 'POST' : 'GET', headers, redirect:'error', credentials:'omit'};
   if(typeof AbortSignal.timeout === 'function') init.signal = AbortSignal.timeout(12000);
   if(opts.body){ headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(opts.body); }
@@ -675,8 +693,13 @@ function localListRecords(){
 // source 'local' = ignore the server and read the Claude db / this browser (used for migration).
 async function dbListRecords(source){
   lastDbError = '';
+  if(source !== 'local') serverDeleteEnabled = false;
   if(serverMode() && source !== 'local'){
-    try{ const j = await serverCall('list'); return j.records || []; }
+    try{
+      const j = await serverCall('list');
+      serverDeleteEnabled = j.deleteEnabled === true;
+      return j.records || [];
+    }
     catch(e){ lastDbError = e.message; return []; }
   }
   const db = await ensureDb();
@@ -718,10 +741,10 @@ async function dbSaveRecord(id, data, revision = null){
   }
   try{ localStorage.setItem(DB_PREFIX+localId, JSON.stringify(record)); return {id:localId}; }catch(e){ return null; }
 }
-async function dbDeleteRecord(id){
+async function dbDeleteRecord(id, revision, deleteKey){
   lastDbError = '';
   if(serverMode()){
-    try{ await serverCall('delete', {body:{id}}); return true; }
+    try{ await serverCall('delete', {deleteKey, body:{id, revision}}); return true; }
     catch(e){ lastDbError = e.message; return false; }
   }
   const db = await ensureDb();
@@ -1333,42 +1356,39 @@ async function saveAsNewTeklif(id, btnEl){
   }
 }
 
-let pendingDeleteId = null;
-let pendingDeleteTimer = null;
-
-// window.confirm()/alert() don't work inside the sandboxed artifact iframe
-// (they silently no-op), so deletion is confirmed with a second tap on the
-// same button instead of a native dialog.
-function requestDeleteConfirm(id, btnEl){
-  if(pendingDeleteId === id){
-    clearTimeout(pendingDeleteTimer);
-    pendingDeleteId = null;
-    deleteTeklif(id);
-    return;
-  }
-  pendingDeleteId = id;
-  const original = btnEl.textContent;
-  btnEl.textContent = '✓';
-  btnEl.title = 'Silmek için tekrar dokunun';
-  clearTimeout(pendingDeleteTimer);
-  pendingDeleteTimer = setTimeout(()=>{
-    pendingDeleteId = null;
-    if(btnEl.isConnected){ btnEl.textContent = original; btnEl.title='Sil'; }
-  }, 4000);
-}
-
-async function deleteTeklif(id){
-  const ok = await dbDeleteRecord(id);
-  if(ok){
-    if(currentRecordId===id){
-      currentRecordId = null;
-      currentRecordRevision = null;
+function requestDeleteConfirm(id, revision, label){
+  const dialog = $('deleteQuoteDialog');
+  const key = $('deleteQuoteKey');
+  const confirm = $('confirmQuoteDelete');
+  const error = $('deleteQuoteError');
+  const shared = serverMode();
+  $('deleteQuoteName').textContent = label;
+  $('deleteKeyBox').hidden = !shared;
+  key.required = shared;
+  key.value = '';
+  error.textContent = '';
+  $('deleteQuoteForm').onsubmit = async event=>{
+    event.preventDefault();
+    confirm.disabled = true;
+    try{
+      const ok = await dbDeleteRecord(id, revision, key.value);
+      if(!ok){
+        error.textContent = lastDbError || 'Teklif silinemedi.';
+        return;
+      }
+      if(currentRecordId===id){
+        currentRecordId = null;
+        currentRecordRevision = null;
+      }
+      dialog.close();
+      await refreshSavedList();
+      $('savedSearch').focus();
+      showDbMsg('Teklif listeden kaldırıldı.', true);
+    }finally{
+      confirm.disabled = false;
     }
-    await refreshSavedList();
-    showDbMsg('Teklif silindi.', true);
-  } else {
-    showDbMsg('Teklif silinemedi. '+lastDbError, false);
-  }
+  };
+  dialog.showModal();
 }
 
 function updateStorageLabel(){
@@ -1458,7 +1478,7 @@ function renderSavedList(){
     return;
   }
   emptyEl.style.display = 'none';
-  records.forEach(({id, data: state})=>{
+  records.forEach(({id, revision, data: state})=>{
     const cur = state.grandTotalCurrency || state.currency || 'EUR';
     const totalTxt = (state.grandTotal!=null) ? money(state.grandTotal, cur) : '-';
     const cartCount = state.cartCount ?? (Array.isArray(state.cart) ? state.cart.length : 0);
@@ -1473,13 +1493,14 @@ function renderSavedList(){
       '<div style="display:flex; gap:6px; flex-shrink:0;">'+
         '<button class="add-btn" data-act="load" title="Yükle">↺</button>'+
         '<button class="add-btn" data-act="saveas" title="Farklı Kaydet (yeni teklif no ile ayrı bir kayıt oluşturur)" style="background:var(--line-soft); color:var(--ink);">⎘</button>'+
-        (serverMode() ? '' : '<button class="add-btn" data-act="delete" title="Sil" style="background:#c0492f;">✕</button>')+
+        (!serverMode() || serverDeleteEnabled ? '<button class="add-btn" data-act="delete" title="Sil" style="background:#c0492f;">Sil</button>' : '')+
       '</div>';
     row.querySelector('[data-act="load"]').addEventListener('click', ()=>loadTeklif(id));
     const saveAsBtn = row.querySelector('[data-act="saveas"]');
     saveAsBtn.addEventListener('click', ()=>saveAsNewTeklif(id, saveAsBtn));
     const delBtn = row.querySelector('[data-act="delete"]');
-    if(delBtn) delBtn.addEventListener('click', ()=>requestDeleteConfirm(id, delBtn));
+    if(delBtn) delBtn.addEventListener('click', ()=>requestDeleteConfirm(id, revision,
+      (state.teklifNo || 'Teklif') + ' — ' + (state.musteriFirma || 'Müşteri belirtilmemiş')));
     listEl.appendChild(row);
   });
 }
@@ -1897,6 +1918,10 @@ function init(){
   $('searchInput').addEventListener('input', renderCatalog);
   $('groupFilter').addEventListener('change', renderCatalog);
   $('savedSearch').addEventListener('input', renderSavedList);
+  const deleteDialog = $('deleteQuoteDialog');
+  $('cancelQuoteDelete').addEventListener('click', ()=>{ if(!$('confirmQuoteDelete').disabled) deleteDialog.close(); });
+  deleteDialog.addEventListener('cancel', e=>{ if($('confirmQuoteDelete').disabled) e.preventDefault(); });
+  deleteDialog.addEventListener('close', ()=>{ $('deleteQuoteKey').value = ''; });
   $('kdvDahilToggle').addEventListener('change', renderAll);
   $('kdvOrani').addEventListener('input', renderTotals);
   $('indirimYuzde').addEventListener('input', renderTotals);

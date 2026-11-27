@@ -9,7 +9,7 @@ if ($origin !== '' && !in_array($origin, ['https://probiyom.com', 'https://www.p
     http_response_code(403); exit;
 }
 if ($origin !== '') header('Access-Control-Allow-Origin: ' . $origin);
-header('Access-Control-Allow-Headers: Content-Type, X-Api-Key');
+header('Access-Control-Allow-Headers: Content-Type, X-Api-Key, X-Delete-Key');
 header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') { http_response_code(204); exit; }
 function out(array $data, int $status = 200): void {
@@ -40,9 +40,16 @@ if (!is_string($key) || strlen($key) < 32 || !hash_equals($hash, hash('sha256', 
 $method = $_SERVER['REQUEST_METHOD'] ?? '';
 $action = $_GET['action'] ?? '';
 if (!is_string($action)) out(['ok'=>false, 'error'=>'Geçersiz işlem.'], 400);
-if ($action === 'delete') out(['ok'=>false, 'error'=>'Ortak kayıtlarda silme kapalıdır.'], 403);
-if (!in_array($action, ['ping','list','get','save'], true)) out(['ok'=>false, 'error'=>'Bilinmeyen işlem.'], 400);
-if (($action === 'save' && $method !== 'POST') || ($action !== 'save' && $method !== 'GET')) out(['ok'=>false, 'error'=>'Geçersiz yöntem.'], 405);
+$deleteHash = $config['delete_key_sha256'] ?? null;
+$deleteEnabled = is_string($deleteHash) && preg_match('/^[a-f0-9]{64}$/D', $deleteHash) && !hash_equals($hash, $deleteHash);
+if (!in_array($action, ['ping','list','get','save','delete'], true)) out(['ok'=>false, 'error'=>'Bilinmeyen işlem.'], 400);
+if ($method !== (in_array($action, ['save','delete'], true) ? 'POST' : 'GET')) out(['ok'=>false, 'error'=>'Geçersiz yöntem.'], 405);
+if ($action === 'delete') {
+    $deleteKey = $_SERVER['HTTP_X_DELETE_KEY'] ?? '';
+    if (!$deleteEnabled || !is_string($deleteKey) || strlen($deleteKey) < 32 || !hash_equals($deleteHash, hash('sha256', $deleteKey))) {
+        out(['ok'=>false, 'error'=>'Silme anahtarı hatalı veya sunucuda silme kapalı.'], 403);
+    }
+}
 function valid_id($id): bool { return is_string($id) && preg_match('/^[A-Za-z0-9_-]{1,100}$/D', $id) === 1; }
 function quote_number($value, float $minimum = 0, float $maximum = 1e16): bool {
     return (is_int($value) || is_float($value) || is_string($value)) && is_numeric($value)
@@ -87,10 +94,11 @@ if ($action === 'ping' || $action === 'list') {
     if ($files === false) out(['ok'=>false, 'error'=>'Kayıtlar okunamadı.'], 500);
     if ($action === 'ping') out(['ok'=>true, 'count'=>count($files)]);
     $records = [];
-    foreach ($files as $file) { $rec = read_record($file); if ($rec !== null) $records[] = $rec; }
+    $summary = ($_GET['summary'] ?? '') === '1';
+    foreach ($files as $file) { $rec = read_record($file, $summary && $deleteEnabled); if ($rec !== null) $records[] = $rec; }
     $saved_at = fn(array $record): string => is_string($record['data']['savedAt'] ?? null) ? $record['data']['savedAt'] : '';
     usort($records, fn($a, $b) => strcmp($saved_at($b), $saved_at($a)));
-    if (($_GET['summary'] ?? '') === '1') {
+    if ($summary) {
         $fields = array_flip(['teklifNo','musteriFirma','teklifTarihi','savedAt','grandTotal','grandTotalCurrency','currency']);
         foreach ($records as &$record) {
             $cart = $record['data']['cart'] ?? [];
@@ -99,7 +107,7 @@ if ($action === 'ping' || $action === 'list') {
         }
         unset($record);
     }
-    out(['ok'=>true, 'records'=>$records]);
+    out(['ok'=>true, 'records'=>$records, 'deleteEnabled'=>$deleteEnabled]);
 }
 if ($action === 'get') {
     $id = $_GET['id'] ?? '';
@@ -111,6 +119,25 @@ if ($action === 'get') {
 $raw = file_get_contents('php://input', false, null, 0, 1048577);
 if ($raw === false || strlen($raw) > 1048576) out(['ok'=>false, 'error'=>'İstek çok büyük veya okunamadı.'], 413);
 $body = json_decode($raw, true);
+$deletedDir = $dataDir . '/.deleted';
+if ($action === 'delete') {
+    $id = $body['id'] ?? null;
+    $revision = $body['revision'] ?? null;
+    if (!valid_id($id) || !is_string($revision) || !preg_match('/^[a-f0-9]{64}$/D', $revision)) {
+        out(['ok'=>false, 'error'=>'Geçersiz teklif kimliği veya sürümü.'], 400);
+    }
+    $lock = @fopen($dataDir . '/.write.lock', 'c');
+    if ($lock === false || !flock($lock, LOCK_EX)) out(['ok'=>false, 'error'=>'Kayıt kilitlenemedi.'], 500);
+    $file = $dataDir . '/' . $id . '.json';
+    $target = $deletedDir . '/' . $id . '.json';
+    if (!is_file($file) || @hash_file('sha256', $file) !== $revision || file_exists($target)) {
+        out(['ok'=>false, 'error'=>'Teklif değişmiş veya zaten silinmiş. Listeyi yenileyin.'], 409);
+    }
+    if (is_link($deletedDir) || (!is_dir($deletedDir) && !@mkdir($deletedDir, 0700)) || !@rename($file, $target)) {
+        out(['ok'=>false, 'error'=>'Teklif silinenler klasörüne taşınamadı.'], 500);
+    }
+    out(['ok'=>true]);
+}
 if (!is_array($body) || !valid_quote($body['data'] ?? null)) out(['ok'=>false, 'error'=>'Teklif alanları veya ürün satırları geçersiz.'], 400);
 $id = $body['id'] ?? null;
 $revision = $body['revision'] ?? null;
@@ -122,9 +149,10 @@ if ($revision !== null && ($id === null || !is_string($revision) || !preg_match(
 $lock = @fopen($dataDir . '/.write.lock', 'c');
 if ($lock === false || !flock($lock, LOCK_EX)) out(['ok'=>false, 'error'=>'Kayıt kilitlenemedi.'], 500);
 if ($id === null) {
-    do { $id = bin2hex(random_bytes(16)); } while (file_exists($dataDir . '/' . $id . '.json'));
+    do { $id = bin2hex(random_bytes(16)); } while (file_exists($dataDir . '/' . $id . '.json') || file_exists($deletedDir . '/' . $id . '.json'));
 }
 $path = $dataDir . '/' . $id . '.json';
+if (file_exists($deletedDir . '/' . $id . '.json')) out(['ok'=>false, 'error'=>'Silinen teklif yeniden kaydedilemez. Yeni teklif açın.'], 409);
 if ($createOnly && file_exists($path)) out(['ok'=>false, 'error'=>'Bu kimlikle ortak kayıt zaten var; aktarım yapılmadı.'], 409);
 if ($revision !== null && @hash_file('sha256', $path) !== $revision) {
     out(['ok'=>false, 'error'=>'Teklif başka bir oturumda değişti. Arşivdeki güncel kaydı açın.'], 409);
