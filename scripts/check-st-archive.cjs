@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { spawn, execFileSync } = require('node:child_process');
-const { randomBytes, createHash } = require('node:crypto');
+
 const fs = require('node:fs/promises');
 const net = require('node:net');
 const os = require('node:os');
@@ -10,6 +10,7 @@ const { once } = require('node:events');
 const php = process.env.PROBIYOM_TEST_PHP || 'php';
 const root = path.resolve(__dirname, '..');
 const webOrigin = 'https://www.probiyom.com';
+const loopbackOrigin = 'http://127.0.0.1:7084';
 const quote = {
   teklifNo: 'T-TEST-01', musteriFirma: 'Örnek Şirket', teklifTarihi: '2026-11-27',
   musteriIletisim: 'private@example.invalid', currency: 'EUR', grandTotal: 10.8,
@@ -22,12 +23,12 @@ async function main() {
   const docroot = path.join(temp, 'httpdocs');
   const privateDir = path.join(temp, 'private', 'probiyom-st');
   const servers = [];
-  const key = randomBytes(32).toString('hex');
+
   try {
     await fs.mkdir(path.join(docroot, 'st'), { recursive: true });
     await fs.mkdir(path.join(privateDir, 'data'), { recursive: true });
     await fs.copyFile(path.join(root, 'st/api.php'), path.join(docroot, 'st/api.php'));
-    await fs.writeFile(path.join(privateDir, 'config.json'), JSON.stringify({ key_sha256: createHash('sha256').update(key).digest('hex') }));
+    const key = execFileSync(php, [path.join(root, 'scripts/st-tokens.php'), 'issue', privateDir, 'stress-test'], {encoding:'utf8'}).trim();
     async function start() {
       const finder = net.createServer().listen(0, '127.0.0.1');
       await once(finder, 'listening');
@@ -43,20 +44,20 @@ async function main() {
       }
     }
     const [web, local] = await Promise.all([start(), start()]);
-    async function request(base, action, status, { origin = webOrigin, apiKey = key, deleteKey, body } = {}) {
+    async function request(base, action, status, { origin = webOrigin, apiKey = key, body } = {}) {
       const response = await fetch(base + '/st/api.php?action=' + action, {
         method: body ? 'POST' : 'GET',
-        headers: { Origin: origin, 'X-Api-Key': apiKey, ...(deleteKey ? { 'X-Delete-Key': deleteKey } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+        headers: { Origin: origin, ...(apiKey ? { Authorization: 'Bearer ' + apiKey } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) },
         body: body ? JSON.stringify(body) : undefined,
       });
       assert.equal(response.status, status, action);
       return response;
     }
     const preflight = await fetch(local + '/st/api.php?action=list', {
-      method: 'OPTIONS', headers: { Origin: 'null', 'Access-Control-Request-Method': 'GET', 'Access-Control-Request-Headers': 'x-api-key' },
+      method: 'OPTIONS', headers: { Origin: loopbackOrigin, 'Access-Control-Request-Method': 'GET', 'Access-Control-Request-Headers': 'authorization' },
     });
     assert.equal(preflight.status, 204);
-    assert.equal(preflight.headers.get('access-control-allow-origin'), 'null');
+    assert.equal(preflight.headers.get('access-control-allow-origin'), loopbackOrigin);
     await request(web, 'list', 401, { apiKey: 'wrong' });
     await request(web, 'save', 401, { apiKey: '', body: { data: quote } });
     await request(web, 'save', 400, { body: { data: { ...quote, cart: [] } } });
@@ -65,13 +66,13 @@ async function main() {
     const records = await Promise.all(Array.from({ length: 12 }, async (_, index) => {
       const browser = index % 2 ? local : web;
       const data = { ...quote, teklifNo: 'T-TEST-' + index };
-      const response = await request(browser, 'save', 200, { origin: index % 2 ? 'null' : webOrigin, body: { data } });
+      const response = await request(browser, 'save', 200, { origin: index % 2 ? loopbackOrigin : webOrigin, body: { data } });
       const result = await response.json();
       assert.match(result.id, /^[a-f0-9]{32}$/);
       return { id: result.id, data };
     }));
     assert.equal(new Set(records.map(record => record.id)).size, records.length);
-    const listing = await (await request(local, 'list&summary=1', 200, { origin: 'null' })).json();
+    const listing = await (await request(local, 'list&summary=1', 200, { origin: loopbackOrigin })).json();
     assert.equal(listing.records.length, records.length);
     assert.equal(listing.records[0].data.cartCount, 1);
     assert.ok(!Object.hasOwn(listing.records[0].data, 'musteriIletisim'));
@@ -83,11 +84,11 @@ async function main() {
       body: { id: first.id, revision: loaded.record.revision, data: { ...first.data, musteriFirma: 'Güncellendi' } },
     })).json();
     assert.notEqual(updated.revision, loaded.record.revision);
-    await request(local, 'save', 409, { origin: 'null',
+    await request(local, 'save', 409, { origin: loopbackOrigin,
       body: { id: first.id, revision: loaded.record.revision, data: { ...first.data, musteriFirma: 'Eski sürüm' } } });
     assert.equal((await (await request(web, 'get&id=' + first.id, 200)).json()).record.data.musteriFirma, 'Güncellendi');
-    await request(web, 'save', 409, { body: { id: first.id, data: first.data, createOnly: true } });
-    await request(web, 'delete', 403, { body: { id: first.id } });
+    await request(web, 'save', 400, { body: { id: first.id, data: first.data, createOnly: true } });
+    await request(web, 'delete', 400, { body: { id: first.id } });
     assert.equal((await fetch(web + '/private/probiyom-st/data/' + first.id + '.json')).status, 404);
     const backupScript = path.join(root, 'scripts/st-archive.php');
     const scheduledScript = path.join(privateDir, 'st-archive.php');
@@ -103,19 +104,13 @@ async function main() {
       assert.deepEqual(await fs.readFile(path.join(restored, 'data', name)), await fs.readFile(path.join(privateDir, 'data', name)));
     }
     assert.throws(() => execFileSync(php, [backupScript, 'restore', restored, backup], { stdio: 'pipe' }));
-    const deleteKey = randomBytes(32).toString('hex');
-    await fs.writeFile(path.join(privateDir, 'config.json'), JSON.stringify({
-      key_sha256: createHash('sha256').update(key).digest('hex'),
-      delete_key_sha256: createHash('sha256').update(deleteKey).digest('hex'),
-    }));
     const enabled = await (await request(web, 'list&summary=1', 200)).json();
     assert.equal(enabled.deleteEnabled, true);
     const target = enabled.records.find(record => record.id === first.id);
-    await request(web, 'delete', 403, { deleteKey: key, body: { id: first.id, revision: target.revision } });
-    await request(web, 'delete', 409, { deleteKey, body: { id: first.id, revision: loaded.record.revision } });
-    await request(local, 'delete', 200, { origin: 'null', deleteKey, body: { id: first.id, revision: target.revision } });
+    await request(web, 'delete', 409, { body: { id: first.id, revision: loaded.record.revision } });
+    await request(local, 'delete', 200, { origin: loopbackOrigin, body: { id: first.id, revision: target.revision } });
     await request(web, 'get&id=' + first.id, 404);
-    await request(web, 'save', 409, { body: { id: first.id, data: first.data } });
+    await request(web, 'save', 404, { body: { id: first.id, data: first.data } });
     assert.equal(JSON.parse(await fs.readFile(path.join(privateDir, 'data', '.deleted', first.id + '.json'))).data.musteriFirma, 'Güncellendi');
     console.log('PASS: authentication, CORS, validation, concurrent saves, private storage, backup and restore.');
   } finally {
