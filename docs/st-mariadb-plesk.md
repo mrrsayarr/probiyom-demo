@@ -1,6 +1,6 @@
 # Probiyom ST · Plesk ve MariaDB geçişi
 
-Teklif editörü `/st/` adresinde açılır. Bağımsız teklif hazırlama ve PDF/Excel dışa aktarma tarayıcıda çalışır. Merkezi arşive kayıt için **Şirket arşivini aç** bağlantısıyla `/st/staff/index.php` adresine geçilir. Çalışan kendi alanını yönetir. Yönetici bütün etkin teklifleri salt okunur görür. Müşteriye gönderilen özel bağlantı yalnızca ilgili teklifi ve PDF çıktısını açar.
+Teklif editörü `/st/` adresinde açılır. Bağımsız teklif hazırlama ve PDF/Excel dışa aktarma tarayıcıda çalışır. Merkezi arşive kayıt için **Şirket arşivini aç** bağlantısıyla `/st/staff/index.php` adresine geçilir. Çalışan kendi alanını yönetir. Yönetici bütün etkin teklifleri görüp yönetir ve yeni teklifleri kendi çalışma alanında oluşturur. Silme işlemi geri alınabilir arşivleme olarak uygulanır. Müşteriye gönderilen özel bağlantı yalnızca ilgili teklifi ve PDF çıktısını açar.
 
 Yeni teklifler MariaDB'nin benzersiz sıra numarasıyla `ST-…` biçiminde numaralanır. Aynı alanda e-posta kırpılıp küçük harfe çevrilerek müşteri bulunur veya oluşturulur. Yeni kayıtta 30 günlük bağlantı üretilir. **Yeni bağlantı** önceki bağlantıyı iptal eder. Müşteri değiştirilirse önceki bağlantılar iptal edilir. Silinen teklif bağlantısı çalışmaz. Bağlantının kendisi yalnızca üretildiğinde gösterilir. Paylaşan kişi, bağlantıyı ilettiği kişilere teklif erişimi vermiş olur.
 
@@ -27,7 +27,7 @@ FROM offers WHERE legacy_id IS NOT NULL AND workspace IS NULL;
 
 ## Plesk üzerinde doğrulanacaklar
 
-- Korumasız tarayıcıda `/st/staff/index.php` ve `/st/staff/api.php?action=list` kimlik doğrulaması ister. Dizin hesabıyla liste açılır. PHP doğrulanmış kimliği alamazsa API erişimi kapalı tutar. Bir çalışan diğer alanı görmez. Yönetici ikisini de görür ve kayıt değiştiremez.
+- Korumasız tarayıcıda `/st/staff/index.php` ve `/st/staff/api.php?action=list` kimlik doğrulaması ister. Dizin hesabıyla liste açılır. PHP doğrulanmış kimliği alamazsa API erişimi kapalı tutar. Bir çalışan diğer alanı görmez. Yönetici tüm alanları görür ve teklifleri yönetir.
 - İki eşzamanlı yeni teklif farklı numara alır. Aynı teklif iki sekmeden güncellendiğinde eski sürüm reddedilir. Aynı müşteri e-postası yalnızca ilgili çalışma alanında eşleşir. Geçersiz JSON ve alan dışı müşteri ilişkisi MariaDB tarafından reddedilir.
 - Bir müşteri bağlantısı gizli sekmede açılır ve PDF alınabilir. Bağlantı yenileme, iptal, süre dolumu, müşteri değişikliği ve teklif silme sonrası eski bağlantı reddedilir. Personel ekranında katalog, fiyat hesaplama, PDF ve Excel kontrol edilir.
 

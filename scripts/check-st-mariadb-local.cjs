@@ -59,7 +59,7 @@ async function main() {
     assert.equal((await request(api+'list', {headers:{'Remote-User':'latif', Authorization:'Basic bGF0aWY6eA=='}})).status,403);
     assert.equal((await request(api+'list&fixture=calisan1')).status,500); // private DB config deliberately absent
     const post = {method:'POST', headers:{Origin:origin, 'X-Requested-With':'XMLHttpRequest'}, body:'{}'};
-    assert.equal((await request(api+'save&fixture=latif',post)).status,403);
+    assert.equal((await request(api+'save&fixture=latif',post)).status,500); // authenticated admin reaches the absent database configuration
     assert.equal((await request(api+'save&fixture=calisan1',{...post, headers:{Origin:'https://example.invalid','X-Requested-With':'XMLHttpRequest'}})).status,403);
     assert.equal((await request('/st/share.php',{method:'POST',body:'not-a-token'})).status,404);
     assert.equal((await request('/st/share.php')).status,405);

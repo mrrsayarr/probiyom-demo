@@ -1306,7 +1306,7 @@ async function newTeklif(){
 }
 
 async function saveCurrentTeklif(){
-  if(serverMode() && serverAccess?.role !== 'employee') return;
+  if(serverMode() && !['employee','admin'].includes(serverAccess?.role)) return;
   if(cart.length===0){ showDbMsg('Kaydetmeden önce sepete ürün ekleyin.', false); return; }
   if(serverMode() && (!$('musteriEmail').value.trim() || !$('musteriEmail').reportValidity())){
     $('musteriEmail').focus();
@@ -1330,7 +1330,7 @@ async function saveCurrentTeklif(){
       showDbMsg('Teklif kaydedilemedi. '+lastDbError, false);
     }
   } finally {
-    btn.disabled = serverAccess?.role === 'admin';
+    btn.disabled = serverMode() && !['employee','admin'].includes(serverAccess?.role);
   }
 }
 
@@ -1346,7 +1346,7 @@ async function loadTeklif(id){
 // but saves it as a brand-new, separate record with a fresh Teklif No — the
 // original saved quote is left untouched.
 async function saveAsNewTeklif(id, btnEl){
-  if(serverAccess?.role === 'admin') return;
+  if(serverMode() && !['employee','admin'].includes(serverAccess?.role)) return;
   const state = await dbGetRecord(id);
   if(!state){ showDbMsg(lastDbError || 'Teklif bulunamadı.', false); return; }
   if(btnEl) btnEl.disabled = true;
@@ -1410,7 +1410,7 @@ function requestDeleteConfirm(id, revision, label){
 function updateStorageLabel(){
   const el = $('storageLabel'); if(!el) return;
   if(serverMode()){
-    el.textContent = serverAccess?.role === 'admin' ? 'Şirket arşivi · Salt okunur' : 'Teklif arşivi · ' + (serverAccess?.workspace || 'Bağlantı doğrulanıyor');
+    el.textContent = serverAccess?.role === 'admin' ? 'Şirket arşivi · Yönetici' : 'Teklif arşivi · ' + (serverAccess?.workspace || 'Bağlantı doğrulanıyor');
   } else if(dbNamespace){
     el.textContent = 'Depolama: Claude veritabanı (yalnızca bu yayınlanan link)';
   } else {
@@ -1422,7 +1422,7 @@ let savedArchiveError = '';
 async function refreshSavedList(){
   savedRecords = await dbListRecords();
   savedArchiveError = lastDbError;
-  $('btnSaveTeklif').disabled = serverMode() && serverAccess?.role !== 'employee';
+  $('btnSaveTeklif').disabled = serverMode() && !['employee','admin'].includes(serverAccess?.role);
   updateStorageLabel();
   renderSavedList();
 }
@@ -1477,7 +1477,7 @@ function renderSavedList(){
       offerSummary($('quickSummary'), $('quickItems'), full);
       $('quickPreview').showModal();
     });
-    if(serverAccess?.role === 'employee'){
+    if(['employee','admin'].includes(serverAccess?.role)){
       addRowAction(row, 'Yeni bağlantı', async ()=>{
         showShare((await serverCall('share', {body:{id}})).share);
       });
@@ -1488,8 +1488,7 @@ function renderSavedList(){
       });
     }
     const saveAsBtn = row.querySelector('[data-act="saveas"]');
-    if(serverAccess?.role === 'admin') saveAsBtn.remove();
-    else saveAsBtn.addEventListener('click', ()=>saveAsNewTeklif(id, saveAsBtn));
+    saveAsBtn.addEventListener('click', ()=>saveAsNewTeklif(id, saveAsBtn));
     const delBtn = row.querySelector('[data-act="delete"]');
     if(delBtn) delBtn.addEventListener('click', ()=>requestDeleteConfirm(id, revision,
       (state.teklifNo || 'Teklif') + ' — ' + (state.musteriFirma || 'Müşteri belirtilmemiş')));
