@@ -27,7 +27,7 @@ async function main() {
   try {
     await fs.mkdir(path.join(docroot, 'st'), { recursive: true });
     await fs.mkdir(path.join(privateDir, 'data'), { recursive: true });
-    await fs.copyFile(path.join(root, 'st/api.php'), path.join(docroot, 'st/api.php'));
+    await fs.copyFile(path.join(root, 'scripts/st-json-api.php'), path.join(docroot, 'st/api.php'));
     const key = execFileSync(php, [path.join(root, 'scripts/st-tokens.php'), 'issue', privateDir, 'stress-test'], {encoding:'utf8'}).trim();
     async function start() {
       const finder = net.createServer().listen(0, '127.0.0.1');

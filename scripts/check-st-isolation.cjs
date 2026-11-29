@@ -26,7 +26,7 @@ async function main() {
   try {
     await fs.mkdir(path.join(docroot, 'st'), { recursive: true });
     await fs.mkdir(dataDir, { recursive: true });
-    await fs.copyFile(path.join(root, 'st/api.php'), path.join(docroot, 'st/api.php'));
+    await fs.copyFile(path.join(root, 'scripts/st-json-api.php'), path.join(docroot, 'st/api.php'));
     const cli = path.join(root, 'scripts/st-tokens.php');
     const run = (...args) => execFileSync(php, [cli, ...args], { encoding:'utf8' }).trim();
     const authA = run('issue', privateDir, 'workspace-a');

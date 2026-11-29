@@ -107,7 +107,7 @@ a{color:var(--teal-600);}
 
 .field{margin-bottom:10px;}
 .field label{display:block; font-size:12px; font-weight:600; color:var(--ink-soft); margin-bottom:4px;}
-.field input[type=text], .field input[type=date], .field input[type=number], .field select, .field textarea{
+.field input[type=text], .field input[type=email], .field input[type=search], .field input[type=date], .field input[type=number], .field select, .field textarea{
   width:100%; padding:9px 10px; border:1px solid var(--line); border-radius:8px;
   font-family:inherit; font-size:13.5px; background:var(--paper); color:var(--ink);
 }
@@ -370,6 +370,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 </div>
 
 <div class="wrap">
+  <section id="sharedOffer" class="panel" hidden><h2>Probiyom Teklifi</h2><p id="sharedSummary" role="status"></p><ul id="sharedItems"></ul></section>
 
   <div class="grid">
     <!-- LEFT: CATALOG -->
@@ -468,6 +469,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
       <div class="field"><label>Vergi Dairesi / No</label><input type="text" id="musteriVergi"></div>
     </div>
     <div class="field-row">
+      <div id="customerEmailField" class="field" hidden style="display:none"><label for="musteriEmail">Müşteri e-postası</label><input type="email" id="musteriEmail" name="musteriEmail" autocomplete="email" maxlength="254"></div>
       <div class="field"><label>Tel / E-posta</label><input type="text" id="musteriIletisim"></div>
       <div class="field"><label>Not (opsiyonel)</label><input type="text" id="teklifNot" placeholder="Ekstra açıklama"></div>
     </div>
@@ -475,22 +477,12 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 
   <div class="panel">
     <h2><span class="num">4</span> Kayıtlı Teklifler<span class="count-badge" id="savedCount">0</span></h2>
-    <p class="sub">Teklifi kaydedin, listeden tekrar açıp revize edin ve isterseniz üzerine tekrar kaydedin. (Bu yayınlanan link üzerinden kullanırken kayıtlar bu artifact'a özel olarak saklanır; dosyayı yerel/indirilmiş halde açtığınızda ise yalnızca o tarayıcıya özel saklanır.)</p>
-    <details id="serverBox" style="margin-bottom:12px; border:1px solid var(--line); border-radius:10px; padding:10px 12px; background:var(--paper);">
-      <summary style="cursor:pointer; font-size:13px; font-weight:700; color:var(--teal-700);">☁ Ortak Sunucu Ayarları</summary>
-      <p class="sub" style="margin:8px 0 10px;">Kendi teklif arşivinizi açmak için size verilen tokenı girin. Token yalnızca bu sayfa açıkken kullanılır.</p>
-      <div class="field-row">
-        <div class="field"><label>Sunucu Adresi (api.php linki)</label><input type="text" id="serverUrl" placeholder="https://www.probiyom.com/st/api.php"></div>
-        <div class="field"><label for="serverKey">Kişisel erişim tokenı</label><input type="password" id="serverKey" autocomplete="off" spellcheck="false"></div>
-      </div>
-      <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-        <button class="export-btn pdf" id="btnServerSave" style="padding:8px 12px; font-size:12.5px;">Kaydet ve Bağlan</button>
-        <button class="export-btn" id="btnServerTest" style="padding:8px 12px; font-size:12.5px; background:var(--line-soft); color:var(--ink);">Bağlantıyı Test Et</button>
-        <button class="export-btn" id="btnServerMigrate" style="padding:8px 12px; font-size:12.5px; background:var(--line-soft); color:var(--ink);" title="Bu tarayıcıdaki / Claude veritabanındaki mevcut teklifleri sunucuya kopyalar">Mevcut Kayıtları Sunucuya Aktar</button>
-        <button class="export-btn" id="btnServerRemove" style="padding:8px 12px; font-size:12.5px; background:var(--line-soft); color:#c0492f;" title="Geçerli form ve arşiv bağlantısı temizlenir">Bağlantıyı Kes</button>
-      </div>
-      <div class="export-msg" id="serverMsg" style="margin-top:8px;"></div>
-    </details>
+    <p id="staffEntry" hidden><a href="/st/staff/index.php">Şirket arşivini aç</a></p>
+    <div id="sharePanel" hidden class="field">
+      <label for="shareUrl">Müşteriye göndereceğiniz bağlantı</label>
+      <input id="shareUrl" readonly>
+      <button type="button" class="export-btn" id="copyShare">Bağlantıyı kopyala</button>
+    </div>
     <div style="font-size:11.5px; color:var(--ink-soft); margin-bottom:8px;" id="storageLabel"></div>
     <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:12px;">
       <button class="export-btn pdf" id="btnSaveTeklif">💾 Bu Teklifi Kaydet</button>
@@ -499,13 +491,23 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
     </div>
     <div class="field" style="margin-bottom:8px;">
       <label for="savedSearch">Kayıtlı tekliflerde ara</label>
-      <input type="search" id="savedSearch" placeholder="Teklif no, müşteri, tarih veya tutar">
+      <input type="search" id="savedSearch" placeholder="Teklif no, müşteri, e-posta, tarih veya tutar">
+    </div>
+    <div id="statusField" class="field" hidden style="display:none">
+      <label for="offerStatus">Teklif durumu</label><select id="offerStatus"></select>
+      <label for="statusFilter">Duruma göre filtrele</label><select id="statusFilter"></select>
     </div>
     <div class="catalog-list" id="savedList" style="max-height:260px;">
       <div class="cart-empty" id="savedEmpty">Henüz kayıtlı teklif yok.</div>
     </div>
   </div>
 
+  <dialog id="quickPreview" aria-labelledby="quickPreviewTitle">
+    <h2 id="quickPreviewTitle">Teklif önizleme</h2>
+    <p id="quickSummary"></p>
+    <ul id="quickItems"></ul>
+    <form method="dialog"><button type="submit" class="export-btn">Kapat</button></form>
+  </dialog>
   <dialog id="deleteQuoteDialog" aria-labelledby="deleteQuoteTitle">
     <form id="deleteQuoteForm">
       <h2 id="deleteQuoteTitle">Teklif silinsin mi?</h2>
@@ -624,43 +626,39 @@ async function ensureDb(){
   return dbNamespace;
 }
 
-/* ---------- Optional shared server (api.php) ----------
-   When a server address is saved in the settings box, all saved quotes live on
-   that server (shared by everyone who uses the same address). Otherwise the
-   Claude db / this browser's localStorage are used as before. */
-const SERVER_ENDPOINT = 'https://www.probiyom.com/st/api.php';
-let serverToken = '';
+const serverMode = () => ['/st/staff/', '/st/staff/index.php'].includes(location.pathname);
+const shareSecret = location.hash.startsWith('#teklif=') ? location.hash.slice(8) : '';
+const statuses = {draft:'Taslak', sent:'Gönderildi', accepted:'Kabul edildi', rejected:'Reddedildi'};
 let serverAccess = null;
 let lastDbError = '';
 let serverDeleteEnabled = false;
 
-function getServerCfg(){
-  return {url:serverToken ? SERVER_ENDPOINT : '', key:serverToken};
+async function serverCall(action, {id, body} = {}){
+  const url = new URL('/st/staff/api.php', location.origin);
+  url.searchParams.set('action', action);
+  if(id) url.searchParams.set('id', id);
+  const options = {cache:'no-store', redirect:'error', credentials:'same-origin'};
+  if(body){
+    options.method = 'POST';
+    options.headers = {'Content-Type':'application/json', 'X-Requested-With':'XMLHttpRequest'};
+    options.body = JSON.stringify(body);
+  }
+  const response = await fetch(url, options);
+  const result = await response.json().catch(()=>null);
+  if(!response.ok || result?.ok !== true) throw new Error(result?.error || 'Şirket arşivine ulaşılamadı.');
+  return result;
 }
-function serverMode(){ return !!serverToken; }
 
-async function serverCall(action, opts){
-  opts = opts || {};
-  const cfg = opts.config || getServerCfg();
-  let endpoint;
-  try { endpoint = new URL(cfg.url); } catch(e) { throw new Error('Geçersiz sunucu adresi.'); }
-  if(endpoint.protocol !== 'https:' || endpoint.username || endpoint.password || endpoint.hash) throw new Error('Sunucu adresi HTTPS olmalıdır.');
-  let url = cfg.url + (cfg.url.indexOf('?')>-1 ? '&' : '?') + 'action=' + encodeURIComponent(action);
-  if(opts.id) url += '&id=' + encodeURIComponent(opts.id);
-  if(action === 'list') url += '&summary=1';
-  const headers = {};
-  if(cfg.key) headers.Authorization = 'Bearer ' + cfg.key;
-  const init = {method: opts.body ? 'POST' : 'GET', headers, redirect:'error', credentials:'omit'};
-  if(typeof AbortSignal.timeout === 'function') init.signal = AbortSignal.timeout(12000);
-  if(opts.body){ headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(opts.body); }
-  let res;
-  try{ res = await fetch(url, init); }
-  catch(e){ throw new Error('Sunucuya ulaşılamadı. Adresi kontrol edin. (Not: claude.ai üzerinde yayınlanan sayfa dış sunucuya bağlanamaz; HTML dosyasını bilgisayarınızda veya kendi sunucunuzda açın.)'); }
-  let json = null;
-  try{ json = await res.json(); }catch(e){}
-  if(!opts.config && cfg.key !== serverToken) throw new Error('Arşiv bağlantısı değişti.');
-  if(!res.ok || !json || json.ok !== true) throw new Error((json && json.error) || ('Sunucu hatası ('+res.status+')'));
-  return json;
+async function getSharedOffer(){
+  if(!/^[a-f0-9]{64}$/.test(shareSecret)) throw new Error('Bağlantı geçersiz.');
+  const response = await fetch('/st/share.php', {method:'POST', body:shareSecret, credentials:'omit', cache:'no-store', redirect:'error'});
+  if(!response.ok) throw new Error('Teklif bağlantısı geçersiz, iptal edilmiş veya süresi dolmuş.');
+  return (await response.json()).data;
+}
+
+function showShare(secret){
+  $('sharePanel').hidden = !secret;
+  $('shareUrl').value = secret ? new URL('/st/#teklif='+secret, location.origin).href : '';
 }
 
 function localListRecords(){
@@ -703,7 +701,7 @@ async function dbListRecords(source){
 async function dbGetRecord(id){
   lastDbError = '';
   if(serverMode()){
-    try{ const j = await serverCall('get', {id}); return j.record ? {...j.record.data, id:j.record.id, revision:j.record.revision} : null; }
+    try{ const j = await serverCall('get', {id}); return j.record ? {...j.record.data, id:j.record.id, revision:j.record.revision, offerStatus:j.record.status} : null; }
     catch(e){ lastDbError = e.message; return null; }
   }
   const db = await ensureDb();
@@ -717,9 +715,9 @@ async function dbSaveRecord(id, data, revision = null){
   lastDbError = '';
   if(serverMode()){
     try{
-      const result = await serverCall('save', {body:{id, data, revision}});
+      const result = await serverCall('save', {body:{id, data, revision, status:data.offerStatus}});
       if(typeof result.id !== 'string' || !result.id) throw new Error('Sunucu kayıt kimliğini doğrulamadı.');
-      return {id:result.id, revision:result.revision || null};
+      return result;
     }catch(e){ lastDbError = e.message; return null; }
   }
   const localId = id || genId();
@@ -1199,6 +1197,8 @@ function collectCurrentState(){
     musteriAdres: $('musteriAdres').value,
     musteriVergi: $('musteriVergi').value,
     musteriIletisim: $('musteriIletisim').value,
+    musteriEmail: $('musteriEmail').value,
+    offerStatus: $('offerStatus').value || 'draft',
     teklifNot: $('teklifNot').value,
     currency: currency,
     kur: $('kurInput').value,
@@ -1230,6 +1230,9 @@ function applyState(state){
   $('musteriAdres').value = state.musteriAdres || '';
   $('musteriVergi').value = state.musteriVergi || '';
   $('musteriIletisim').value = state.musteriIletisim || '';
+  $('musteriEmail').value = state.musteriEmail || '';
+  $('offerStatus').value = state.offerStatus || 'draft';
+  showShare(null);
   $('teklifNot').value = state.teklifNot || '';
   $('kurInput').value = state.kur || '56';
   $('kdvDahilToggle').checked = !!state.kdvDahil;
@@ -1249,6 +1252,7 @@ function applyState(state){
 // Picks the next free "T-GGAAYY-NN" number for today, checking the saved
 // quotes so same-day quotes don't end up sharing a number.
 async function nextTeklifNo(){
+  if(serverMode()) return '';
   const base = 'T-' + dateCode();
   let maxN = 0;
   try{
@@ -1278,6 +1282,9 @@ async function newTeklif(){
   $('musteriAdres').value = '';
   $('musteriVergi').value = '';
   $('musteriIletisim').value = '';
+  $('musteriEmail').value = '';
+  $('offerStatus').value = 'draft';
+  showShare(null);
   $('teklifNot').value = '';
   $('indirimYuzde').value = '';
   $('indirimTutar').value = '';
@@ -1289,8 +1296,13 @@ async function newTeklif(){
 }
 
 async function saveCurrentTeklif(){
-  if(serverAccess?.role === 'admin') return;
+  if(serverMode() && serverAccess?.role !== 'employee') return;
   if(cart.length===0){ showDbMsg('Kaydetmeden önce sepete ürün ekleyin.', false); return; }
+  if(serverMode() && (!$('musteriEmail').value.trim() || !$('musteriEmail').reportValidity())){
+    $('musteriEmail').focus();
+    showDbMsg('Geçerli bir müşteri e-postası girin.', false);
+    return;
+  }
   const btn = $('btnSaveTeklif');
   btn.disabled = true;
   try{
@@ -1299,7 +1311,10 @@ async function saveCurrentTeklif(){
     if(saved){
       currentRecordId = saved.id;
       currentRecordRevision = saved.revision || null;
-      showDbMsg('Teklif kaydedildi: '+(state.teklifNo||currentRecordId), true);
+      if(saved.teklifNo) $('teklifNo').value = saved.teklifNo;
+      if(saved.share) showShare(saved.share);
+      updateFileNamePreview();
+      showDbMsg('Teklif kaydedildi: '+($('teklifNo').value||currentRecordId), true);
       await refreshSavedList();
     } else {
       showDbMsg('Teklif kaydedilemedi. '+lastDbError, false);
@@ -1337,6 +1352,9 @@ async function saveAsNewTeklif(id, btnEl){
     if(saved){
       currentRecordId = saved.id;
       currentRecordRevision = saved.revision || null;
+      if(saved.teklifNo) $('teklifNo').value = saved.teklifNo;
+      if(saved.share) showShare(saved.share);
+      updateFileNamePreview();
       showDbMsg('Farklı kaydedildi: '+(toSave.teklifNo||currentRecordId), true);
       await refreshSavedList();
       window.scrollTo({top:0, behavior:'smooth'});
@@ -1366,6 +1384,7 @@ function requestDeleteConfirm(id, revision, label){
       if(currentRecordId===id){
         currentRecordId = null;
         currentRecordRevision = null;
+        showShare(null);
       }
       dialog.close();
       await refreshSavedList();
@@ -1388,76 +1407,12 @@ function updateStorageLabel(){
     el.textContent = 'Depolama: yalnızca bu tarayıcı';
   }
 }
-function showServerMsg(msg, ok){
-  const el = $('serverMsg'); if(!el) return;
-  el.textContent = msg; el.className = 'export-msg ' + (ok?'ok':'err');
-}
-async function saveServerSettings(){
-  const url = $('serverUrl').value.trim();
-  if(!url){ showServerMsg('Önce sunucu adresini (api.php linkini) yazın.', false); return; }
-  try { const u = new URL(url); if(u.protocol !== 'https:' || u.username || u.password || u.hash) throw 0; } catch(e) { showServerMsg('Geçerli bir HTTPS adresi girin.', false); return; }
-  const key = $('serverKey').value.trim();
-  if(!/^[a-f0-9]{16}\.[a-f0-9]{64}$/.test(key)){ showServerMsg('Geçerli bir kişisel erişim tokenı girin.', false); return; }
-  if(url !== SERVER_ENDPOINT){ showServerMsg('Yalnızca Probiyom API adresi kullanılabilir.', false); return; }
-  const button = $('btnServerSave');
-  button.disabled = true;
-  showServerMsg('Bağlanılıyor…', true);
-  try{
-    const j = await serverCall('ping', {config:{url, key}});
-    const changing = serverToken && serverToken !== key;
-    serverToken = key;
-    serverAccess = {workspace:j.workspace, role:j.role};
-    $('serverKey').value = '';
-    if(changing || currentRecordId){
-      savedRecords = [];
-      closePdfPreview();
-      renderSavedList();
-      await newTeklif();
-    }
-    showServerMsg('Bağlandı ✓ — sunucuda '+(j.count!=null?j.count:0)+' teklif var.', true);
-  }catch(e){ showServerMsg(e.message, false); }
-  finally{ button.disabled = false; }
-  await refreshSavedList();
-}
-async function testServer(){
-  const url = SERVER_ENDPOINT;
-  try{
-    const j = await serverCall('ping', {config:{url, key:$('serverKey').value.trim() || serverToken}});
-    showServerMsg('Bağlantı başarılı ✓ — sunucuda '+(j.count!=null?j.count:0)+' teklif var.', true);
-  }catch(e){ showServerMsg(e.message, false); }
-}
-async function removeServerSettings(){
-  if(!serverToken) return;
-  serverToken = '';
-  serverAccess = null;
-  $('serverKey').value = '';
-  savedRecords = [];
-  closePdfPreview();
-  renderSavedList();
-  await newTeklif();
-  await refreshSavedList();
-  showServerMsg('Bağlantı kesildi. Yeni kayıtlar bu tarayıcıda kalacak.', true);
-}
-async function migrateToServer(){
-  if(!serverMode()){ showServerMsg('Önce sunucuya bağlanın (Kaydet ve Bağlan).', false); return; }
-  if(serverAccess?.role === 'admin') return;
-  const local = await dbListRecords('local');
-  if(local.length===0){ showServerMsg('Aktarılacak yerel kayıt bulunamadı.', false); return; }
-  let ok = 0, fail = 0;
-  for(const r of local){
-    try{ await serverCall('save', {body:{importId:r.id, data:r.data}}); ok++; }catch(e){ fail++; lastDbError = e.message; }
-  }
-  showServerMsg(ok+' teklif sunucuya aktarıldı'+(fail?(', '+fail+' hata: '+lastDbError):'.'), fail===0);
-  await refreshSavedList();
-}
-
 let savedRecords = [];
 let savedArchiveError = '';
 async function refreshSavedList(){
   savedRecords = await dbListRecords();
   savedArchiveError = lastDbError;
-  $('btnSaveTeklif').disabled = serverAccess?.role === 'admin';
-  $('btnServerMigrate').disabled = serverAccess?.role === 'admin';
+  $('btnSaveTeklif').disabled = serverMode() && serverAccess?.role !== 'employee';
   updateStorageLabel();
   renderSavedList();
 }
@@ -1465,11 +1420,13 @@ function renderSavedList(){
   const listEl = $('savedList');
   const emptyEl = $('savedEmpty');
   const query = $('savedSearch').value.trim().toLocaleLowerCase('tr');
-  const records = savedRecords.filter(({data})=>{
+  const statusFilter = $('statusFilter').value;
+  const records = savedRecords.filter(({data,status})=>{
+    if(statusFilter && status !== statusFilter) return false;
     const total = data.grandTotal;
     const date = (typeof data.teklifTarihi === 'string' && data.teklifTarihi) ||
       (typeof data.savedAt === 'string' ? data.savedAt.slice(0,10) : '');
-    const fields = [data.teklifNo, data.musteriFirma, date, date && trDate(date), total,
+    const fields = [data.teklifNo, data.musteriFirma, data.musteriEmail, date, date && trDate(date), total,
       total == null ? '' : money(total, data.grandTotalCurrency || data.currency || 'EUR')];
     return !query || fields.some(value=>value != null && String(value).toLocaleLowerCase('tr').includes(query));
   });
@@ -1478,12 +1435,12 @@ function renderSavedList(){
   $('savedCount').textContent = records.length;
   if(records.length===0){
     emptyEl.textContent = savedArchiveError ||
-      (query && savedRecords.length ? 'Aramayla eşleşen teklif yok.' : 'Henüz kayıtlı teklif yok.');
+      ((query || statusFilter) && savedRecords.length ? 'Filtreyle eşleşen teklif yok.' : 'Henüz kayıtlı teklif yok.');
     emptyEl.style.display = 'block';
     return;
   }
   emptyEl.style.display = 'none';
-  records.forEach(({id, revision, workspace, data: state})=>{
+  records.forEach(({id, revision, workspace, status, data: state})=>{
     const cur = state.grandTotalCurrency || state.currency || 'EUR';
     const totalTxt = (state.grandTotal!=null) ? money(state.grandTotal, cur) : '-';
     const cartCount = state.cartCount ?? (Array.isArray(state.cart) ? state.cart.length : 0);
@@ -1494,14 +1451,32 @@ function renderSavedList(){
       '<div class="info">'+
         '<div class="name">'+escapeHtml(state.teklifNo||'(No yok)')+' — '+escapeHtml(state.musteriFirma||'Müşteri belirtilmemiş')+'</div>'+
         '<div class="meta">'+escapeHtml(tarihTxt)+' · '+escapeHtml(totalTxt)+' · '+cartCount+' ürün'+
+          (status ? ' · '+escapeHtml(statuses[status] || '') : '')+
+          (state.musteriEmail ? ' · '+escapeHtml(state.musteriEmail) : '')+
           (serverAccess?.role === 'admin' ? ' · '+escapeHtml(workspace || 'Geçiş incelemesi') : '')+'</div>'+
       '</div>'+
-      '<div style="display:flex; gap:6px; flex-shrink:0;">'+
+      '<div style="display:flex; gap:6px; flex-wrap:wrap;">'+
         '<button class="add-btn" data-act="load" title="Yükle">↺</button>'+
         '<button class="add-btn" data-act="saveas" title="Farklı Kaydet (yeni teklif no ile ayrı bir kayıt oluşturur)" style="background:var(--line-soft); color:var(--ink);">⎘</button>'+
         (!serverMode() || serverDeleteEnabled ? '<button class="add-btn" data-act="delete" title="Sil" style="background:#c0492f;">Sil</button>' : '')+
       '</div>';
     row.querySelector('[data-act="load"]').addEventListener('click', ()=>loadTeklif(id));
+    addRowAction(row, 'Önizle', async ()=>{
+      const full = await dbGetRecord(id);
+      if(!full){ showDbMsg(lastDbError || 'Teklif bulunamadı.', false); return; }
+      offerSummary($('quickSummary'), $('quickItems'), full);
+      $('quickPreview').showModal();
+    });
+    if(serverAccess?.role === 'employee'){
+      addRowAction(row, 'Yeni bağlantı', async ()=>{
+        showShare((await serverCall('share', {body:{id}})).share);
+      });
+      addRowAction(row, 'Bağlantıyı iptal et', async ()=>{
+        await serverCall('revoke', {body:{id}});
+        showShare(null);
+        showDbMsg('Müşteri bağlantısı iptal edildi.', true);
+      });
+    }
     const saveAsBtn = row.querySelector('[data-act="saveas"]');
     if(serverAccess?.role === 'admin') saveAsBtn.remove();
     else saveAsBtn.addEventListener('click', ()=>saveAsNewTeklif(id, saveAsBtn));
@@ -1512,12 +1487,37 @@ function renderSavedList(){
   });
 }
 
+
+function addRowAction(row, label, run){
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'add-btn';
+  button.textContent = label;
+  button.addEventListener('click', async ()=>{
+    button.disabled = true;
+    try { await run(); } catch(error) { showDbMsg(error.message, false); }
+    finally { button.disabled = false; }
+  });
+  row.lastElementChild.append(button);
+}
+
+function offerSummary(summary, items, data){
+  summary.textContent = [data.teklifNo, data.musteriFirma, data.teklifTarihi,
+    data.grandTotal == null ? '' : money(data.grandTotal, data.grandTotalCurrency || data.currency || 'EUR')].filter(Boolean).join(' · ');
+  items.replaceChildren(...(data.cart || []).map(product=>{
+    const line = document.createElement('li');
+    line.textContent = product.name + ' · ' + product.qty + ' ' + (product.qtyType || 'adet');
+    return line;
+  }));
+}
+
 async function canExportQuote(scope){
-  if(scope && scope.token === serverToken){
-    if(!scope.id) return true;
-    if(await dbGetRecord(scope.id)) return true;
+  if(shareSecret){
+    try { await getSharedOffer(); return true; }
+    catch(error) { showExportMsg(error.message, false); return false; }
   }
-  showExportMsg(lastDbError || 'Bu teklifi dışa aktarmak için arşiv erişimini doğrulayın.', false);
+  if(!scope.id || await dbGetRecord(scope.id)) return true;
+  showExportMsg(lastDbError || 'Teklif erişimi doğrulanamadı.', false);
   return false;
 }
 
@@ -1528,7 +1528,7 @@ async function exportPDF(){
     showExportMsg('PDF kütüphanesi henüz yüklenmedi, birkaç saniye sonra tekrar deneyin (internet bağlantınızı kontrol edin).', false);
     return;
   }
-  const scope = {token:serverToken, id:currentRecordRevision ? currentRecordId : null};
+  const scope = {id:currentRecordRevision ? currentRecordId : null};
   if(!await canExportQuote(scope)) return;
   $('btnPDF').disabled = true;
   try{
@@ -1715,7 +1715,7 @@ async function exportPDF(){
     doc.text(COMPANY_FOOTER[2], pageW/2, footY+6.5, {align:'center'});
 
     const blob = doc.output('blob');
-    if(scope.token === serverToken) showPdfPreview(blob, buildFileBase()+'.pdf', scope);
+    showPdfPreview(blob, buildFileBase()+'.pdf', scope);
   }catch(err){
     showExportMsg('PDF oluşturulamadı: '+err.message, false);
   }finally{
@@ -1764,7 +1764,7 @@ async function exportXLSX(){
     showExportMsg('Excel kütüphanesi henüz yüklenmedi, birkaç saniye sonra tekrar deneyin (internet bağlantınızı kontrol edin).', false);
     return;
   }
-  const scope = {token:serverToken, id:currentRecordRevision ? currentRecordId : null};
+  const scope = {id:currentRecordRevision ? currentRecordId : null};
   if(!await canExportQuote(scope)) return;
   $('btnXLSX').disabled = true;
   try{
@@ -1908,7 +1908,6 @@ async function exportXLSX(){
     ws.getCell(`B${r}`).alignment = {horizontal:'center'};
 
     const buf = await wb.xlsx.writeBuffer();
-    if(scope.token !== serverToken) return;
     const blob = new Blob([buf], {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
     await saveBlob(buildFileBase()+'.xlsx', blob, {askFolder:true});
   }catch(err){
@@ -1954,13 +1953,6 @@ function init(){
   $('btnTRY').addEventListener('click', ()=>setCurrency('TRY'));
   $('btnSaveHtml').addEventListener('click', saveHtmlWithCatalog);
   try{ localStorage.removeItem('probiyom_server_cfg'); }catch(e){}
-  $('serverUrl').value = SERVER_ENDPOINT;
-  $('serverUrl').readOnly = true;
-  $('serverBox').open = true;
-  $('btnServerSave').addEventListener('click', saveServerSettings);
-  $('btnServerTest').addEventListener('click', testServer);
-  $('btnServerMigrate').addEventListener('click', migrateToServer);
-  $('btnServerRemove').addEventListener('click', removeServerSettings);
   $('fileInput').addEventListener('change', (e)=>{
     if(e.target.files && e.target.files[0]) handleFile(e.target.files[0]);
   });
@@ -1982,6 +1974,48 @@ function init(){
 
   updateFileNamePreview();
   renderAll();
+  $('staffEntry').hidden = serverMode() || !/^https?:$/.test(location.protocol);
+  for(const [value,label] of Object.entries(statuses)){
+    $('offerStatus').add(new Option(label,value));
+    $('statusFilter').add(new Option(label,value));
+  }
+  $('statusFilter').add(new Option('Tüm durumlar',''),0);
+  $('statusFilter').value = '';
+  $('statusFilter').addEventListener('change', renderSavedList);
+  $('copyShare').addEventListener('click', async ()=>{
+    $('shareUrl').select();
+    try { await navigator.clipboard.writeText($('shareUrl').value); showDbMsg('Bağlantı kopyalandı.', true); }
+    catch { showDbMsg('Seçili bağlantıyı kopyalayın.', false); }
+  });
+  if(shareSecret){
+    const panel = $('sharedOffer');
+    const exportBar = $('btnPDF').closest('.export-bar');
+    $('kurInput').closest('.kur-pill').style.display = 'none';
+    $('btnEUR').closest('.cur-toggle').style.display = 'none';
+    for(const child of panel.parentElement.children){
+      if(child !== panel && child !== exportBar) child.style.display = 'none';
+    }
+    for(const child of exportBar.children){
+      if(!['btnPDF','exportMsg'].includes(child.id)) child.style.display = 'none';
+    }
+    panel.hidden = false;
+    $('btnPDF').disabled = true;
+    getSharedOffer().then(data=>{
+      applyState(data);
+      offerSummary($('sharedSummary'), $('sharedItems'), data);
+      $('btnPDF').disabled = false;
+    }).catch(error=>{ $('sharedSummary').textContent = error.message; });
+    return;
+  }
+  if(serverMode()){
+    $('customerEmailField').hidden = false;
+    $('customerEmailField').style.display = '';
+    $('statusField').hidden = false;
+    $('statusField').style.display = '';
+    $('teklifNo').readOnly = true;
+    $('teklifNo').value = '';
+    $('btnSaveTeklif').disabled = true;
+  }
   refreshSavedList();
 }
 // This script tag sits at the very end of <body>, after every element it refers to,

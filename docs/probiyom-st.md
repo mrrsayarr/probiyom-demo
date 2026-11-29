@@ -1,5 +1,7 @@
 # Probiyom ST · İzole teklif arşivi
 
+Bu belge önceki JSON sürümünü açıklar. Yeni MariaDB sürümü için [Plesk kurulum ve aktarım kılavuzunu](st-mariadb-plesk.md) kullanın.
+
 Web uygulaması `https://www.probiyom.com/st/` adresinde kalır. Arşiv işlemleri `https://www.probiyom.com/st/api.php` üzerinden gerçekleşir. **Ortak Sunucu Ayarları → Kişisel erişim tokenı → Kaydet ve Bağlan** adımlarını kullanın. Çalışan kendi tekliflerini okuyabilir, oluşturabilir, güncelleyebilir ve geri alınabilir biçimde silebilir. Yönetici tokenı tüm kayıtları salt okunur açar. PDF ve Excel, yetkili teklif verisinden tarayıcıda üretilir. Arşivden açılan teklif dışa aktarılmadan önce erişim yeniden doğrulanır.
 
 Bir tokenı farklı cihazlarda kullanmak aynı çalışma alanını açar. Token bu sayfanın belleğinde kalır, sayfa yenilenince yeniden girilir. Tarayıcı betikleri ve eklentilerinin bellekteki sırları da okuyabileceğini dikkate alın. Tokenı URL’ye, mesaj ekranına, GitHub’a veya HTML’ye yazmayın. PDF dosyasının alıcısına arşiv tokenı göndermeyin.
