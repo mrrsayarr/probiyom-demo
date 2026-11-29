@@ -47,9 +47,6 @@ if ($method !== (in_array($action, ['save', 'delete', 'share', 'revoke'], true) 
     stReply(['ok' => false, 'error' => 'Geçersiz yöntem.'], 405);
 }
 $admin = $identity['role'] === 'admin';
-if ($admin && in_array($action, ['save', 'delete', 'share', 'revoke'], true)) {
-    stReply(['ok' => false, 'error' => 'Yönetici erişimi salt okunurdur.'], 403);
-}
 try {
     $db = stOpenDatabase($private);
     $workspace = $identity['workspace'];
@@ -66,7 +63,7 @@ try {
             $data['cartCount'] = $cartCount;
             $records[] = ['id' => strtolower($row['id']), 'workspace' => $row['workspace'], 'revision' => (string)$row['revision'], 'status' => $row['status'], 'data' => $data];
         }
-        stReply(['ok' => true, 'count' => count($records), 'records' => $records, 'workspace' => $workspace, 'role' => $identity['role'], 'deleteEnabled' => !$admin]);
+        stReply(['ok' => true, 'count' => count($records), 'records' => $records, 'workspace' => $workspace, 'role' => $identity['role'], 'deleteEnabled' => true]);
     }
     $body = [];
     if ($method === 'POST') {
@@ -99,13 +96,14 @@ try {
         $db->beginTransaction();
         $existing = null;
         if ($id !== null) {
-            $query = $db->prepare('SELECT data_json, customer_id, revision FROM offers WHERE id = UNHEX(?) AND workspace = ? AND deleted_at IS NULL FOR UPDATE');
-            $query->execute([$id, $workspace]);
+            $query = $db->prepare('SELECT data_json, customer_id, revision, workspace FROM offers WHERE id = UNHEX(:id) AND deleted_at IS NULL' . $filter . ' FOR UPDATE');
+            $query->execute($admin ? ['id' => $id] : ['id' => $id, 'workspace' => $workspace]);
             $existing = $query->fetch();
             if (!$existing) stReply(['ok' => false, 'error' => 'Teklif bulunamadı.'], 404);
             if (($body['revision'] ?? null) !== (string)$existing['revision']) {
                 stReply(['ok' => false, 'error' => 'Teklif değişti. Güncel kaydı açın.'], 409);
             }
+            $workspace = $existing['workspace'] ?? $workspace;
         }
         $query = $db->prepare('INSERT INTO customers (workspace, email, created_at) VALUES (:workspace, :email, UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)');
         $query->execute(['workspace' => $workspace, 'email' => $email]);
@@ -129,7 +127,7 @@ try {
             $previous = json_decode($existing['data_json'], true, 512, JSON_THROW_ON_ERROR);
             $data['teklifNo'] = $previous['teklifNo'] ?? '';
             $data['id'] = $id;
-            $query = $db->prepare('UPDATE offers SET customer_id = :customer, data_json = :data, status = :status, revision = revision + 1, updated_at = UTC_TIMESTAMP() WHERE id = UNHEX(:id) AND workspace = :workspace AND revision = :revision AND deleted_at IS NULL');
+            $query = $db->prepare('UPDATE offers SET customer_id = :customer, workspace = :workspace, data_json = :data, status = :status, revision = revision + 1, updated_at = UTC_TIMESTAMP() WHERE id = UNHEX(:id) AND revision = :revision AND deleted_at IS NULL');
             $query->execute(['customer' => $customerId, 'data' => json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), 'status' => $status, 'id' => $id, 'workspace' => $workspace, 'revision' => $revision]);
             if ($query->rowCount() !== 1) { $db->rollBack(); stReply(['ok' => false, 'error' => 'Teklif bulunamadı veya değişti.'], 409); }
             $revision = (string)((int)$revision + 1);
@@ -145,16 +143,16 @@ try {
     if ($action === 'delete') {
         $revision = $body['revision'] ?? null;
         if (!is_string($revision) || !preg_match('/^[1-9][0-9]{0,19}$/D', $revision)) stReply(['ok' => false, 'error' => 'Geçersiz sürüm.'], 400);
-        $query = $db->prepare('UPDATE offers SET deleted_at = UTC_TIMESTAMP(), revision = revision + 1 WHERE id = UNHEX(:id) AND workspace = :workspace AND revision = :revision AND deleted_at IS NULL');
-        $query->execute(['id' => $id, 'workspace' => $workspace, 'revision' => $revision]);
+        $query = $db->prepare('UPDATE offers SET deleted_at = UTC_TIMESTAMP(), revision = revision + 1 WHERE id = UNHEX(:id) AND revision = :revision AND deleted_at IS NULL' . $filter);
+        $query->execute($admin ? ['id' => $id, 'revision' => $revision] : ['id' => $id, 'workspace' => $workspace, 'revision' => $revision]);
         if ($query->rowCount() !== 1) stReply(['ok' => false, 'error' => 'Teklif bulunamadı veya değişti.'], 409);
         stReply(['ok' => true]);
     }
     $days = $body['days'] ?? 30;
     if (!is_int($days) || $days < 1 || $days > 365) stReply(['ok' => false, 'error' => 'Süre 1–365 gün olmalı.'], 400);
     $db->beginTransaction();
-    $query = $db->prepare('SELECT customer_id FROM offers WHERE id = UNHEX(?) AND workspace = ? AND deleted_at IS NULL FOR UPDATE');
-    $query->execute([$id, $workspace]);
+    $query = $db->prepare('SELECT customer_id FROM offers WHERE id = UNHEX(:id) AND deleted_at IS NULL' . $filter . ' FOR UPDATE');
+    $query->execute($admin ? ['id' => $id] : ['id' => $id, 'workspace' => $workspace]);
     $offer = $query->fetch();
     if (!$offer) stReply(['ok' => false, 'error' => 'Teklif bulunamadı.'], 404);
     if ($action === 'share' && $offer['customer_id'] === null) stReply(['ok' => false, 'error' => 'Önce müşteri e-postasıyla kaydedin.'], 409);
